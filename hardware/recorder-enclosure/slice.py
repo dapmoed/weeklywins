@@ -3,11 +3,13 @@ import argparse
 import json
 import subprocess
 import zipfile
+from xml.etree import ElementTree
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
 parser.add_argument("--app", type=Path, default=Path("/Applications/BambuStudio.app"))
+parser.add_argument("--all-components", action="store_true", help="Arrange reference STLs for inspection on P1S")
 args = parser.parse_args()
 out = args.directory.resolve()
 profile_root = args.app / "Contents/Resources/profiles/BBL"
@@ -34,21 +36,46 @@ def prepare(kind, name):
     return target
 
 
-machine = prepare("machine", "Bambu Lab A1 0.4 nozzle")
-process = prepare("process", "0.20mm Standard @BBL A1")
-filament = prepare("filament", "Generic PLA @BBL A1")
-model_name = "WeeklyWins-Recorder-A1.3mf"
+inputs = [out / name for name in ("base.stl", "shell.stl", "key.stl")]
+if args.all_components:
+    inputs += sorted((out / "components").glob("*.stl"))
+    if len(inputs) != 14:
+        raise SystemExit(f"Expected 14 STL types, found {len(inputs)}")
+    machine = prepare("machine", "Bambu Lab P1S 0.4 nozzle")
+    process = prepare("process", "0.20mm Standard @BBL X1C")
+    filament = prepare("filament", "Generic PLA")
+    model_name = "WeeklyWins-All-Components.3mf"
+else:
+    machine = prepare("machine", "Bambu Lab A1 0.4 nozzle")
+    process = prepare("process", "0.20mm Standard @BBL A1")
+    filament = prepare("filament", "Generic PLA @BBL A1")
+    model_name = "WeeklyWins-Recorder-A1.3mf"
 with (out / "slicer.log").open("w") as log:
     subprocess.run([
         str(args.app / "Contents/MacOS/BambuStudio"),
         "--debug", "3", "--outputdir", str(out),
         "--load-settings", f"{machine};{process}",
         "--load-filaments", str(filament),
-        "--orient", "0", "--arrange", "1", "--slice", "0",
-        "--export-3mf", model_name, *(str(out / name) for name in ("base.stl", "shell.stl", "key.stl")),
+        "--orient", "0", "--arrange", "1",
+        *([] if args.all_components else ["--slice", "0"]),
+        "--export-3mf", model_name, *(str(file) for file in inputs),
     ], cwd=out, stdout=log, stderr=subprocess.STDOUT, check=True)
 result = json.loads((out / "result.json").read_text())
 assert result["return_code"] == 0, result
+if args.all_components:
+    with zipfile.ZipFile(out / model_name) as project:
+        assert project.testzip() is None
+        config = json.loads(project.read("Metadata/project_settings.config"))
+        assert config["printer_model"] == "Bambu Lab P1S"
+        settings = ElementTree.fromstring(project.read("Metadata/model_settings.config"))
+        names = {node.attrib["value"] for node in settings.findall("object/metadata[@key='name']")}
+        assert names == {file.name for file in inputs}, names
+        assert len(settings.findall("plate")) == 1
+        assert len(settings.findall("plate/model_instance")) == len(inputs)
+        (out / "all-components-preview.png").write_bytes(project.read("Metadata/plate_1.png"))
+    print(f"Arranged {len(inputs)} parts on one P1S plate: {model_name}")
+    raise SystemExit(0)
+
 plates = result["sliced_plates"]
 assert len(plates) == 1 and not plates[0]["warning_message"], plates
 assert {part["name"] for part in plates[0]["objects"]} == {"base.stl", "shell.stl", "key.stl"}

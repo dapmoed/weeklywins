@@ -15,6 +15,15 @@
 | 225 | [Синее окно сопряжения](output/pairing.jpg) |
 | 310 | [Отдельные детали внутри корпуса](output/internals.jpg) |
 
+## Все компоненты в Bambu Studio
+
+[Общий проект P1S](output/WeeklyWins-All-Components.3mf) содержит 14 отдельных объектов на одной пластине. [Посмотреть раскладку](output/all-components-preview.png).
+
+- Печатные детали — [дно](output/base.stl), [оболочка](output/shell.stl), [клавиша](output/key.stl).
+- Габаритные макеты — [ESP32](output/components/04-esp32-s3.stl), [адаптер microSD](output/components/05-microsd-adapter.stl), [карта](output/components/06-microsd-card.stl), [микрофон](output/components/07-inmp441-microphone.stl), [преобразователь](output/components/08-dc-dc-converter.stl), [батарейка](output/components/09-battery-9v.stl), [клипса батарейки](output/components/10-battery-clip.stl), [свитч](output/components/11-mechanical-switch.stl), [вставка индикатора](output/components/12-indicator-lens.stl), [ножка](output/components/13-rubber-foot.stl), [саморез](output/components/14-screw.stl).
+
+Габаритные макеты служат для осмотра и примерки. Боковые защёлки свитча и резьба самореза в эти модели не входят. Для печати корпуса используйте три печатных STL с профилем своего принтера.
+
 ## Печать и сборка прототипа
 
 - [Проект Bambu Studio](output/WeeklyWins-Recorder-A1.3mf) содержит три детали на одной пластине. Профиль проверки — Bambu Lab A1, сопло 0,4 мм, Generic PLA, высота слоя 0,20 мм, поддержки отключены. Для другого принтера заново выберите его профиль и нарежьте модель.
@@ -47,4 +56,12 @@ out_dir="$(mktemp -d)"
 "$blender" -b "$out_dir/WeeklyWins-Recorder.blend" --disable-autoexec --python-exit-code 1 \
     --python "$model_dir/verify.py" -- "$out_dir"
 python3 "$model_dir/slice.py" "$out_dir"
+```
+
+Для экспорта габаритных макетов и раскладки всех объектов:
+
+```sh
+"$blender" -b "$out_dir/WeeklyWins-Recorder.blend" --disable-autoexec --python-exit-code 1 \
+    --python "$model_dir/export_components.py" -- "$out_dir/components"
+python3 "$model_dir/slice.py" "$out_dir" --all-components
 ```
