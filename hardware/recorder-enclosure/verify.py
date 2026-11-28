@@ -7,7 +7,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 output = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 scene = bpy.context.scene
@@ -70,6 +70,17 @@ report = {
     "switch_vs_enclosure": has_no_overlap("Проём свитча", itertools.product([shell], switch)),
 }
 
+# Probe the actual floor mesh: each flexure has two open relief slots with
+# a solid tongue between them. Probe the lip above the board edge separately.
+clip_probes = [(-47, 7.5, -1), (-12, 7.5, -1), (24, -9, 1), (26, 9.5, -1)]
+for tip, edge, side in clip_probes:
+    for offset, should_be_solid in [(-.14, False), (1.2, True), (2.54, False)]:
+        hit, *_ = base.ray_cast(Vector((tip, edge+side*offset, -.5)), Vector((0, 0, 1)), distance=3.4)
+        assert hit == should_be_solid, (tip, edge, offset, hit)
+    hit, yz, *_ = base.ray_cast(Vector((tip, edge-side*.2, 18)), Vector((0, 0, -1)))
+    assert hit and yz.z > 6.6, (tip, edge, yz)
+report["pcb_snap_tongues_with_open_relief"] = len(clip_probes)
+
 
 def port_probe(name, y, z, width, height):
     # Clear envelope for a representative plug body as it enters the notched wall.
@@ -110,6 +121,18 @@ for frame in [1, 21, 23, 98, 150, 218]:
     bpy.context.view_layer.update()
     report[f"key_motion_frame_{frame}"] = has_no_overlap("Ход клавиши",
         itertools.product([key], [shell, *switch]))
+key_root = objects["Ход круглой клавиши"]
+for frame in [1, 23]:
+    scene.frame_set(frame)
+    original = key_root.matrix_basis.copy()
+    pivot = Vector((0, 0, 37 + original.translation.z))
+    for axis in ("X", "Y"):
+        for tilt in (-.35, .35):
+            key_root.matrix_basis = (Matrix.Translation(pivot) @ Matrix.Rotation(tilt * 0.01745329252, 4, axis)
+                                    @ Matrix.Translation(-pivot) @ original)
+            bpy.context.view_layer.update()
+            report[f"key_tilt_{frame}_{axis}_{tilt}"] = has_no_overlap("Малый перекос клавиши", [(key, shell)])
+    key_root.matrix_basis = original
 scene.frame_set(1)
 assert abs(objects["Ход круглой клавиши"].location.z) < .0001
 scene.frame_set(98)

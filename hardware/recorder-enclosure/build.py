@@ -245,6 +245,15 @@ wall = E["wall"]
 cut(shell, rounded(shell_col, "Полость", [
     (W-2*wall, DEPTH-2*wall, R-wall, FLOOR-1),
     (W-2*wall, DEPTH-2*wall, R-wall, INNER_ROOF)]))
+guide_locations = [(0, -14.2), (-12.3, 7.1), (12.3, 7.1)]
+guide_pin_diameter, guide_bore_diameter = 4.4, 5.1
+guide_bottom, pin_bottom = 22.6, 24.2
+for x, y in guide_locations:
+    bushing_top = INNER_ROOF + .35
+    add(shell, cylinder(shell_col, "Втулка направляющей", 8, bushing_top-guide_bottom,
+                        (x, y, (bushing_top+guide_bottom)/2)))
+    cut(shell, cylinder(shell_col, "Отверстие направляющей", guide_bore_diameter,
+                        TOP-guide_bottom+2, (x, y, (TOP+guide_bottom)/2)))
 open_width = D["switch"]["opening"]
 cut(shell, box(shell_col, "Проём свитча", (open_width, open_width, 5), (0, 0, TOP-1)))
 cut(shell, box(shell_col, "Выборка под защёлки свитча", (16.4, 16.4, 2),
@@ -279,8 +288,8 @@ for x in (LEFT+11, -LEFT-11):
             cylinder(detail_col, "Головка самореза", 4.9, 1.35, (x, y, 1), metal),
         ])
 
-# Non-conductive foam adhesive pads retain each board on the bottom, leaving
-# the solder joints clear. Low stops locate the battery without clipping it.
+# Pads establish board height and leave the pin rows clear underneath.
+# Low stops locate the battery without clipping it.
 for name, size, position in [
     ("ESP32", (20, 17, 3.25), (ESP_X, ESP_Y, 4.575)),
     ("microSD", (21, 17, 1.85), (SD_X, SD_Y, 3.875)),
@@ -289,6 +298,57 @@ for name, size, position in [
     ("Микрофон", (12, 3, 1.35), (MIC_X, MIC_Y, 3.625)),
 ]:
     add(base, box(base_col, f"Площадка {name}", size, position))
+
+
+def pcb_hook(name, x, edge_y, side, pcb_top):
+    # A shallow ledge catches the bare PCB rim. The sloped top helps insertion.
+    profile = [(.35, .2), (2.05, .2), (2.05, pcb_top+1.5),
+               (.35, pcb_top+1.5), (-.55, pcb_top+.45),
+               (-.55, pcb_top+.22), (.35, pcb_top+.22)]
+    vertices = [(u, edge_y + side * offset, z) for u in (x-1.9, x+1.9)
+                for offset, z in profile]
+    count = len(profile)
+    faces = [tuple(reversed(range(count))), tuple(range(count, 2*count))]
+    for i in range(count):
+        j = (i+1) % count
+        faces.append((i, j, j+count, i+count))
+    if side < 0:
+        faces = [face[::-1] for face in faces]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    base_col.objects.link(obj)
+    return obj
+
+
+# Slots isolate horizontal springs from the bottom plate. The springs start
+# at the build surface and need no floating horizontal cantilever to print.
+for board, y, width, top, fixed, flexible in [
+    ("ESP32", ESP_Y, D["esp32"]["size"][1], 7.8, (-47, -12), ((-47, -30), (-12, -27))),
+    ("microSD", SD_Y, D["microsd"]["size"][1], 6.4, (24, 46), ((24, 42),)),
+    ("DC-DC", POWER_Y, D["converter"]["size"][1], 6.4, (23, 46), ((26, 43),)),
+]:
+    flex_side = 1 if board == "microSD" else -1
+    edge = y + flex_side * width/2
+    opposite = y - flex_side * width/2
+    for x in fixed:
+        add(base, pcb_hook(f"Неподвижный упор {board}", x, opposite, -flex_side, top))
+    for tip, root in flexible:
+        free_direction = 1 if tip > root else -1
+        release_end = tip + 1.95 * free_direction
+        channel_span = abs(release_end - root)
+        channel_midpoint = (release_end + root)/2
+        add(base, pcb_hook(f"Упругая защёлка {board}", tip, edge, flex_side, top))
+        for offset in (-.14, 2.54):
+            cut(base, box(base_col, "Продольная прорезь защёлки", (channel_span, .96, FLOOR+1),
+                          (channel_midpoint, edge+flex_side*offset, FLOOR/2)))
+        cut(base, box(base_col, "Торцевая прорезь защёлки", (.96, 3.62, FLOOR+1),
+                      (release_end+.40*free_direction, edge+flex_side*1.2, FLOOR/2)))
+for x, y, height in [(3.48, ESP_Y, 4.6), (12.55, SD_Y-6, 2.7),
+                     (59.0, POWER_Y, 2.7), (13.0, POWER_Y, 2.7)]:
+    add(base, box(base_col, "Торцевой упор платы", (1.1, 5, height),
+                  (x, y, FLOOR+height/2-.05)))
 for xy, dimensions in [((BAT_X, -32), (26, 1.5, 3)), ((BAT_X, -2), (26, 1.5, 3)),
                        ((-3, -26), (1.5, 6, 3)), ((-3, -8), (1.5, 6, 3))]:
     add(base, box(base_col, "Упор батарейки", dimensions, (*xy, 4.45)))
@@ -305,6 +365,10 @@ cut(key, cylinder(key_col, "Полость под клавишей", E["key_diam
                   (0, 0, 35.25)))
 HUB_LOW = 36.10
 add(key, cylinder(key_col, "Ступица клавиши", 8.0, 1.4, (0, 0, HUB_LOW+.7)))
+for x, y in guide_locations:
+    pin_top = 36.8
+    add(key, cylinder(key_col, "Штифт направляющей", guide_pin_diameter, pin_top-pin_bottom,
+                      (x, y, (pin_top+pin_bottom)/2)))
 cross_w, cross_t = D["switch"]["cross_width"], D["switch"]["cross_thickness"]
 for size in [(cross_w, cross_t, 2.13), (cross_t, cross_w, 2.13)]:
     cut(key, box(key_col, "Крестовое гнездо", size, (0, 0, 37.07)))
@@ -489,6 +553,7 @@ for screen in bpy.data.screens:
 def audit_and_export(obj, filename, flip, z_shift):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+    bmesh.ops.dissolve_degenerate(bm, dist=.0001, edges=list(bm.edges))
     bmesh.ops.triangulate(bm, faces=list(bm.faces))
     if any(not edge.is_manifold or not edge.is_contiguous for edge in bm.edges):
         raise ValueError(f"{obj.name}: open or inconsistent edge")
@@ -539,6 +604,10 @@ assert minimum_gap > 0 and hub_to_flange > 0
 report["key_travel_mm"] = TRAVEL
 report["key_to_roof_pressed_mm"] = round(minimum_gap, 2)
 report["hub_to_switch_flange_pressed_mm"] = round(hub_to_flange, 2)
+report["guide_pin_diameter_mm"] = guide_pin_diameter
+report["guide_bore_diameter_mm"] = guide_bore_diameter
+report["guide_diametral_clearance_mm"] = round(guide_bore_diameter-guide_pin_diameter, 2)
+report["minimum_guide_engagement_mm"] = round(TOP-max(guide_bottom, pin_bottom), 2)
 report["switch_cut_thickness_mm"] = round(TOP - (TOP - 2.5 + 1), 2)
 report["minimum_nominal_wall_mm"] = wall
 (OUT / "mesh-validation.json").write_text(json.dumps(report, indent=2) + "\n")
