@@ -16,7 +16,7 @@
 - `firmware/tests/record_button_test.cpp` — проходит.
 - Arduino-ESP32 прошивка — компилируется; физическая загрузка и проверка хеша прошли.
 - Целевые проверки `RecorderSyncTests`, `SettingsExchangeUITests.testRecorderSyncIsReachableInSettings` и `ActionButtonUITests.testSettingsShowsVersionAndActionButtonGuide` — прошли.
-- Полный `xcodebuild test` завершился с шестью UI-ошибками. После правок прокрутки настроек отдельно прошли `testSettingsShowsVersionAndActionButtonGuide` и оба теста `SettingsExchangeUITests`. Повторно воспроизвелись четыре падения в `ActionButtonUITests`: `testRecordingSearchAndConfirmedDeletion` ищет старое меню удаления, `testReportPeriodsUpdateShareTextAcrossTabs` ожидает длительность в отчёте, `testSimulatorCanVerifyRecordingFlowInApp` ищет кнопку аудио на карточке, а `testTodayEditAndReportDeletionUpdateAlreadyOpenedTabs` ожидает поле времени дела без значения. Полный прогон после этих правок ещё не запускался.
+- Четыре ранее падавших UI-сценария обновлены и проверены на симуляторе: поиск и удаление записи свайпом, периоды отчёта, запись и воспроизведение в списке, редактирование события и обновление открытого отчёта после удаления. Полный набор UI-тестов после этих изменений не запускался.
 - В сборке для iPhone есть предупреждение Xcode: «All interface orientations must be supported unless the app requires full screen»; сборку оно не остановило.
 
 ## Проверка на физической плате

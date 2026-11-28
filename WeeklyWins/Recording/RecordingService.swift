@@ -31,11 +31,29 @@ struct AudioRetentionPolicy: Equatable {
 
 @MainActor
 final class RecordingService: NSObject, ObservableObject, AVAudioRecorderDelegate {
-    static let shared = RecordingService(
-        recordingDirectory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
-        maxRecordingDuration: 300,
-        initialAudioRetentionPolicy: AudioRetentionPreferences.current
-    )
+    static let shared: RecordingService = {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #if DEBUG && targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+        if let id = environment["WEEKLYWINS_UI_FIXTURE_ID"].flatMap(UUID.init(uuidString:)),
+           let transcript = environment["WEEKLYWINS_UI_FIXTURE_TRANSCRIPT"] {
+            return RecordingService(
+                recordingDirectory: documents.appendingPathComponent("ui-tests", isDirectory: true)
+                    .appendingPathComponent(id.uuidString, isDirectory: true),
+                transcriber: UITestTranscriber(text: transcript)
+            )
+        }
+        #endif
+        return RecordingService(recordingDirectory: documents, initialAudioRetentionPolicy: AudioRetentionPreferences.current)
+    }()
+
+    #if DEBUG && targetEnvironment(simulator)
+    private struct UITestTranscriber: Transcriber {
+        let text: String
+
+        func transcribe(audioFileURL: URL, locale: Locale) async throws -> String { text }
+    }
+    #endif
 
     @Published private(set) var transcribingRecordingIDs: Set<UUID> = []
     @Published private(set) var playingRecordingID: UUID?
