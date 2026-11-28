@@ -1,0 +1,146 @@
+"""Check assembly contact and animation after reopening the delivered .blend."""
+import itertools
+import json
+import struct
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+output = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+scene = bpy.context.scene
+objects = bpy.data.objects
+shell, base, key = (objects[name] for name in ("Оболочка · STL", "Дно · STL", "Клавиша · STL"))
+test_meshes = bpy.data.collections.new("Временные тела проверки")
+scene.collection.children.link(test_meshes)
+
+
+def bounds(obj):
+    coords = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    return [(min(point[i] for point in coords), max(point[i] for point in coords)) for i in range(3)]
+
+
+def intersection(a, b):
+    if any(min(amax, bmax) - max(amin, bmin) < 0.0001
+           for (amin, amax), (bmin, bmax) in zip(bounds(a), bounds(b))):
+        return 0.0
+    deps = bpy.context.evaluated_depsgraph_get()
+    ma = bpy.data.meshes.new_from_object(a.evaluated_get(deps))
+    probe = bpy.data.objects.new("Пересечение", ma)
+    test_meshes.objects.link(probe)
+    probe.matrix_world = a.matrix_world.copy()
+    boolean = probe.modifiers.new("Проверка объёма", "BOOLEAN")
+    boolean.operation, boolean.solver, boolean.object = "INTERSECT", "EXACT", b
+    bpy.context.view_layer.update()
+    evaluated = probe.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    bm = bmesh.new()
+    bm.from_mesh(evaluated.data)
+    volume = abs(bm.calc_volume(signed=True))
+    bm.free()
+    bpy.data.objects.remove(probe, do_unlink=True)
+    bpy.data.meshes.remove(ma)
+    return volume
+
+
+def has_no_overlap(name, pairs):
+    results = [(a.name, b.name, intersection(a, b)) for a, b in pairs]
+    maximum = max((v for _, _, v in results), default=0)
+    if maximum > .02:
+        raise ValueError(f"{name}: " + str([line for line in results if line[2] > .02]))
+    return {"pairs": len(results), "max_intersection_mm3": round(maximum, 5)}
+
+
+def meshes(collection):
+    return [obj for obj in bpy.data.collections[collection].objects if obj.type == "MESH"]
+
+
+scene.frame_set(1)
+bpy.context.view_layer.update()
+electronics = [meshes(name) for name in ("01 · ESP32-S3", "02 · microSD", "03 · INMP441",
+                                          "04 · DC-DC", "05 · Батарейка и клипса")]
+switch = meshes("06 · Механический переключатель")
+report = {
+    "enclosure_seam": has_no_overlap("Шов", [(base, shell)]),
+    "electronics_vs_enclosure": has_no_overlap("Электроника и корпус",
+        itertools.product([base, shell], itertools.chain.from_iterable(electronics))),
+    "electronics_vs_each_other": has_no_overlap("Электроника между собой",
+        (pair for a, b in itertools.combinations(electronics, 2) for pair in itertools.product(a, b))),
+    "switch_vs_enclosure": has_no_overlap("Проём свитча", itertools.product([shell], switch)),
+}
+
+
+def port_probe(name, y, z, width, height):
+    # Clear envelope for a representative plug body as it enters the notched wall.
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-63.0, y, z))
+    probe = bpy.context.object
+    probe.name, probe.dimensions = name, (4, width, height)
+    bpy.context.view_layer.update()
+    return probe
+
+
+ports = [port_probe("COM plug envelope", 16.5, 9.4, 11.5, 5.3),
+         port_probe("Charging plug envelope", -21.0, 10.8, 11.5, 5.3)]
+report["plug_bodies_vs_walls"] = has_no_overlap("Проход через стенку",
+                                                itertools.product(ports, [base, shell]))
+for probe in ports:
+    bpy.data.objects.remove(probe, do_unlink=True)
+
+
+def value(shader, name):
+    return shader.inputs[name].default_value
+
+
+shader = objects["Окно индикатора · вставка"].active_material.node_tree.nodes["Principled BSDF"]
+for frame, mode in [(1, "off"), (35, "rec"), (85, "off"), (225, "pair")]:
+    scene.frame_set(frame)
+    emission = value(shader, "Emission Strength")
+    color = value(shader, "Emission Color")
+    if mode == "off":
+        assert emission == 0
+    elif mode == "rec":
+        assert emission > 0 and color[0] > color[2]
+    else:
+        assert emission > 0 and color[2] > color[0]
+report["indicator_frames"] = {"1": "off", "35": "red", "85": "off", "225": "blue"}
+
+for frame in [1, 21, 23, 98, 150, 218]:
+    scene.frame_set(frame)
+    bpy.context.view_layer.update()
+    report[f"key_motion_frame_{frame}"] = has_no_overlap("Ход клавиши",
+        itertools.product([key], [shell, *switch]))
+scene.frame_set(1)
+assert abs(objects["Ход круглой клавиши"].location.z) < .0001
+scene.frame_set(98)
+assert abs(objects["Ход круглой клавиши"].location.z + 3.4) < .0001
+scene.frame_set(218)
+assert abs(objects["Ход круглой клавиши"].location.z + 3.4) < .0001
+scene.frame_set(260)
+lid = objects["Оболочка · подъём для обслуживания"]
+assert abs(lid.location.z - 49) < .0001
+for frame in [235, 260, 310]:
+    scene.frame_set(frame)
+    bpy.context.view_layer.update()
+    report[f"lid_removal_frame_{frame}"] = has_no_overlap("Снятие оболочки",
+        itertools.product([shell], [base, *itertools.chain.from_iterable(electronics)]))
+assert abs(lid.location.y - 105) < .0001
+
+
+def stl_dimensions(path):
+    blob = path.read_bytes()
+    count, = struct.unpack_from("<I", blob, 80)
+    assert len(blob) == 84 + 50 * count
+    vertices = [coords[3:12] for coords in struct.iter_unpack("<12fH", blob[84:])]
+    points = [record[i:i+3] for record in vertices for i in (0, 3, 6)]
+    mins = [min(point[i] for point in points) for i in range(3)]
+    maxs = [max(point[i] for point in points) for i in range(3)]
+    assert abs(mins[2]) < 0.001, (path, mins)
+    return [round(hi-lo, 3) for lo, hi in zip(mins, maxs)]
+
+
+report["stl_print_dimensions_mm"] = {
+    name: stl_dimensions(output / name) for name in ("base.stl", "shell.stl", "key.stl")
+}
+(output / "assembly-validation.json").write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2))

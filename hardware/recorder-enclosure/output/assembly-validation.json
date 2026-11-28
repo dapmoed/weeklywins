@@ -1,0 +1,81 @@
+{
+  "enclosure_seam": {
+    "pairs": 1,
+    "max_intersection_mm3": 0.0
+  },
+  "electronics_vs_enclosure": {
+    "pairs": 144,
+    "max_intersection_mm3": 0.00023
+  },
+  "electronics_vs_each_other": {
+    "pairs": 1092,
+    "max_intersection_mm3": 0.0
+  },
+  "switch_vs_enclosure": {
+    "pairs": 6,
+    "max_intersection_mm3": 0.0
+  },
+  "plug_bodies_vs_walls": {
+    "pairs": 4,
+    "max_intersection_mm3": 0.0
+  },
+  "indicator_frames": {
+    "1": "off",
+    "35": "red",
+    "85": "off",
+    "225": "blue"
+  },
+  "key_motion_frame_1": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "key_motion_frame_21": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "key_motion_frame_23": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "key_motion_frame_98": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "key_motion_frame_150": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "key_motion_frame_218": {
+    "pairs": 7,
+    "max_intersection_mm3": 0.0
+  },
+  "lid_removal_frame_235": {
+    "pairs": 73,
+    "max_intersection_mm3": 0.0
+  },
+  "lid_removal_frame_260": {
+    "pairs": 73,
+    "max_intersection_mm3": 0.0
+  },
+  "lid_removal_frame_310": {
+    "pairs": 73,
+    "max_intersection_mm3": 0.0
+  },
+  "stl_print_dimensions_mm": {
+    "base.stl": [
+      128.0,
+      90.0,
+      6.2
+    ],
+    "shell.stl": [
+      128.0,
+      90.0,
+      28.0
+    ],
+    "key.stl": [
+      36.0,
+      36.0,
+      3.8
+    ]
+  }
+}

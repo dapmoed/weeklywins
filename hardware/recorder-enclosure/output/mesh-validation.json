@@ -1,0 +1,37 @@
+{
+  "base.stl": {
+    "bounds_mm": [
+      128.0,
+      90.0,
+      6.2
+    ],
+    "volume_mm3": 37592.97,
+    "triangles": 2650,
+    "closed_connected_oriented": true
+  },
+  "shell.stl": {
+    "bounds_mm": [
+      128.0,
+      90.0,
+      28.0
+    ],
+    "volume_mm3": 54748.98,
+    "triangles": 3840,
+    "closed_connected_oriented": true
+  },
+  "key.stl": {
+    "bounds_mm": [
+      36.0,
+      36.0,
+      3.8
+    ],
+    "volume_mm3": 2690.44,
+    "triangles": 818,
+    "closed_connected_oriented": true
+  },
+  "key_travel_mm": 3.4,
+  "key_to_roof_pressed_mm": 0.6,
+  "hub_to_switch_flange_pressed_mm": 0.4,
+  "switch_cut_thickness_mm": 1.5,
+  "minimum_nominal_wall_mm": 2.4
+}
