@@ -90,6 +90,30 @@ final class RecorderSyncTests: XCTestCase {
         XCTAssertEqual(try response.consume(Data([42, 0x80, 2, 0, 12])), Data([10, 11, 12]))
     }
 
+    @MainActor
+    func testDownloadAcceptsThreeMinuteWAVAndRejectsLargerFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let wav = fixtureWAV(sampleBytes: 5_760_000)
+        let client = RecorderSyncClient(partialDirectory: directory) { command, payload in
+            if command == .open { return uint32Bytes(UInt32(wav.count)) }
+            XCTAssertEqual(command, .read)
+            let offset = Int(payload.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) })
+            return wav.subdata(in: offset..<min(offset + RecorderSyncClient.windowSize, wav.count))
+        }
+        let audio = try await client.audio(for: UUID())
+        XCTAssertEqual(audio, wav)
+
+        let oversized = RecorderSyncClient(partialDirectory: directory) { command, _ in
+            XCTAssertEqual(command, .open)
+            return uint32Bytes(5_760_046)
+        }
+        do {
+            _ = try await oversized.audio(for: UUID())
+            XCTFail("The recorder import should reject audio longer than three minutes.")
+        } catch RecorderSyncError.invalidRecording {}
+    }
+
 }
 
 private struct RecorderFixtureTranscriber: Transcriber {

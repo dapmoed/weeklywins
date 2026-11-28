@@ -11,7 +11,7 @@ struct RecorderSyncClient {
         let recordedAt: Date
     }
 
-    static let maximumAudioBytes = 90 * 16_000 * 2 + 44
+    static let maximumAudioBytes = 3 * 60 * 16_000 * 2 + 44
     nonisolated static let windowSize = 8192
     private static let pageSize = 16
     private static let entrySize = 20

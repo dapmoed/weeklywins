@@ -23,7 +23,9 @@ const int sdClockPin = 12;
 const int sdMisoPin = 13;
 const uint32_t sdFrequencyHz = 4000000;
 const int sampleRate = 16000;
-const size_t maxAudioBytes = 90 * sampleRate * sizeof(int16_t);
+constexpr uint32_t maxRecordingSeconds = 3 * 60;
+constexpr uint32_t maxRecordingMs = maxRecordingSeconds * 1000;
+const size_t maxAudioBytes = maxRecordingSeconds * sampleRate * sizeof(int16_t);
 const size_t fileSystemReserve = 64 * 1024;
 const char *recordingDirectory = "/weeklywins";
 const char *sentDirectory = "/weeklywins/sent";
@@ -38,6 +40,7 @@ File sentListing;
 String finalPath;
 size_t audioBytes = 0;
 size_t audioLimit = 0;
+uint32_t captureStartedAtMs = 0;
 bool initialized = false;
 bool clockSynchronized = false;
 bool archiveScanStarted = false;
@@ -115,6 +118,7 @@ void startCapture() {
     finalPath = String(recordingDirectory) + "/" + generateID() + "_" + String(static_cast<unsigned long>(now)) + ".wav";
     audioBytes = 0;
     audioLimit = static_cast<size_t>(min<uint64_t>(maxAudioBytes, freeBytes - fileSystemReserve));
+    captureStartedAtMs = millis();
     indicator(24, 0, 0);
 }
 
@@ -136,6 +140,11 @@ void finishCapture() {
 }
 
 void captureSamples() {
+    const uint32_t nowMs = millis();
+    if (nowMs - captureStartedAtMs >= maxRecordingMs) {
+        finishCapture();
+        return;
+    }
     int32_t stereo[256 * 2];
     int16_t mono[256];
     const size_t readBytes = microphone.readBytes(reinterpret_cast<char *>(stereo), sizeof(stereo));
