@@ -25,19 +25,23 @@ const uint32_t sdFrequencyHz = 4000000;
 const int sampleRate = 16000;
 const size_t maxAudioBytes = 90 * sampleRate * sizeof(int16_t);
 const size_t fileSystemReserve = 64 * 1024;
-const time_t earliestTime = 1704067200;  // 2024-01-01 UTC
-const time_t latestTime = 4102444800;    // 2100-01-01 UTC
 const char *recordingDirectory = "/weeklywins";
+const char *sentDirectory = "/weeklywins/sent";
 const char *partialPath = "/weeklywins/capture.part";
+constexpr uint32_t archiveScanIntervalMs = 60UL * 60 * 1000;
 
 I2SClass microphone;
 File capture;
 File downloads;
 File listing;
+File sentListing;
 String finalPath;
 size_t audioBytes = 0;
 size_t audioLimit = 0;
 bool initialized = false;
+bool clockSynchronized = false;
+bool archiveScanStarted = false;
+uint32_t lastArchiveScanMs = 0;
 RecorderButton recordButton;
 bool pairingIndicatorOn = false;
 uint32_t transferSession = UINT32_MAX;
@@ -82,7 +86,7 @@ String generateID() {
 void startCapture() {
     RecorderBluetooth::closePairingWindow();
     const time_t now = time(nullptr);
-    if (now < earliestTime || now >= latestTime) {
+    if (!isValidRecorderTime(now)) {
         signalFailure("Set the clock from WeeklyWins before recording.");
         return;
     }
@@ -90,7 +94,7 @@ void startCapture() {
     const uint64_t usedBytes = SD.usedBytes();
     const uint64_t freeBytes = totalBytes > usedBytes ? totalBytes - usedBytes : 0;
     if (freeBytes < fileSystemReserve + sampleRate * sizeof(int16_t)) {
-        signalFailure("Storage full. Import recordings to free space.");
+        signalFailure("Storage full. Free space on the microSD card.");
         return;
     }
 
@@ -176,6 +180,46 @@ String pathForID(const uint8_t *id) {
     return "";
 }
 
+bool archiveAcknowledgedRecording(const String &path) {
+    const time_t now = time(nullptr);
+    if (!clockSynchronized || !isValidRecorderTime(now)) return false;
+    if (!SD.exists(sentDirectory) && !SD.mkdir(sentDirectory)) return false;
+
+    const String archivePath = String(sentDirectory) + "/" + String(static_cast<unsigned long>(now))
+        + "_" + (path.c_str() + (path.lastIndexOf('/') + 1));
+    return !SD.exists(archivePath) && SD.rename(path, archivePath);
+}
+
+void cleanExpiredArchiveEntry() {
+    if (!clockSynchronized) return;
+    const time_t now = time(nullptr);
+    if (!isValidRecorderTime(now)) return;
+
+    if (!sentListing) {
+        const uint32_t currentMs = millis();
+        if (archiveScanStarted && currentMs - lastArchiveScanMs < archiveScanIntervalMs) return;
+        archiveScanStarted = true;
+        lastArchiveScanMs = currentMs;
+        sentListing = SD.open(sentDirectory);
+        if (!sentListing || !sentListing.isDirectory()) {
+            sentListing.close();
+            return;
+        }
+    }
+
+    // Inspect one directory entry per iteration so a large archive doesn't block capture or BLE.
+    bool isDirectory = false;
+    const String path = sentListing.getNextFileName(&isDirectory);
+    if (path.isEmpty()) {
+        sentListing.close();
+        return;
+    }
+    const char *name = path.c_str() + (path.lastIndexOf('/') + 1);
+    if (!isDirectory && isExpiredSentRecording(name, now) && !SD.remove(path)) {
+        Serial.println("Can't remove an expired recording from the archive.");
+    }
+}
+
 void handleTransfer(const RecorderBluetooth::Request &request) {
     using namespace RecorderBluetooth;
     const auto command = static_cast<RecorderCommand>(request.bytes[1]);
@@ -190,9 +234,11 @@ void handleTransfer(const RecorderBluetooth::Request &request) {
         case RecorderCommand::clock: {
             if (argumentSize != 4) break;
             const time_t seconds = recorderReadUInt32(arguments);
-            if (seconds < earliestTime || seconds >= latestTime) break;
+            if (!isValidRecorderTime(seconds)) break;
             const timeval timeOfDay = {seconds, 0};
-            reply(request, settimeofday(&timeOfDay, nullptr) == 0 ? RecorderReply::success : RecorderReply::storage);
+            const bool updated = settimeofday(&timeOfDay, nullptr) == 0;
+            if (updated) clockSynchronized = true;
+            reply(request, updated ? RecorderReply::success : RecorderReply::storage);
             return;
         }
         case RecorderCommand::list: {
@@ -250,7 +296,8 @@ void handleTransfer(const RecorderBluetooth::Request &request) {
             if (argumentSize != 16) break;
             downloads.close();
             const String path = pathForID(arguments);
-            reply(request, path.isEmpty() || SD.remove(path) ? RecorderReply::success : RecorderReply::storage);
+            const bool acknowledged = path.isEmpty() || archiveAcknowledgedRecording(path);
+            reply(request, acknowledged ? RecorderReply::success : RecorderReply::storage);
             return;
         }
     }
@@ -322,5 +369,8 @@ void loop() {
     RecorderBluetooth::poll();
     RecorderBluetooth::Request request;
     if (RecorderBluetooth::receive(request)) handleTransfer(request);
-    if (!capture) delay(1);
+    if (!capture) {
+        cleanExpiredArchiveEntry();
+        delay(1);
+    }
 }
