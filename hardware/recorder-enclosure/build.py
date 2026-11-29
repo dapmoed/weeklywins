@@ -638,25 +638,6 @@ report = {
     "key.stl": audit_and_export(key, "key.stl", True, KEY_TOP),
 }
 
-# The notch identifies the starting end of the separate fit sample.
-sample_col = collection("Образец посадки вставок")
-sample = rounded(sample_col, "Образец посадки", [(38, 13, 2, 0), (38, 13, 2, 2)])
-cut(sample, box(sample_col, "Метка начала", (5, 4, 3), (-18, -6, 1)))
-sample_top = relief_depth+2
-sample_diameters = [4.3, hardware["insert_hole_diameter"], 4.6]
-for x, diameter in zip((-12, 0, 12), sample_diameters):
-    r = diameter/2
-    add(sample, cylinder(sample_col, "Стойка образца", hardware["boss_diameter"], sample_top-1.7,
-                         (x, 0, (sample_top+1.7)/2)))
-    cut(sample, stepped_hole(sample_col, "Отверстие образца", x, 0, [
-        (sample_top-relief_depth, relief), (sample_top-insert_depth, relief),
-        (sample_top-insert_depth, r), (sample_top-.25, r), (sample_top+.25, r+.5),
-    ]))
-report["insert-fit-sample.stl"] = audit_and_export(sample, "insert-fit-sample.stl", False, 0)
-report["insert-fit-sample.stl"]["hole_diameters_mm_from_notch"] = sample_diameters
-bpy.data.objects.remove(sample, do_unlink=True)
-bpy.data.collections.remove(sample_col)
-
 minimum_gap = KEY_RIM - TRAVEL - TOP
 hub_to_flange = HUB_LOW - TRAVEL - (TOP + 1.3)
 assert minimum_gap > 0 and hub_to_flange > 0

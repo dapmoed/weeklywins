@@ -29,21 +29,6 @@
     "triangles": 1598,
     "closed_connected_oriented": true
   },
-  "insert-fit-sample.stl": {
-    "bounds_mm": [
-      38.0,
-      13.0,
-      14.5
-    ],
-    "volume_mm3": 2476.92,
-    "triangles": 2910,
-    "closed_connected_oriented": true,
-    "hole_diameters_mm_from_notch": [
-      4.3,
-      4.45,
-      4.6
-    ]
-  },
   "key_travel_mm": 3.4,
   "key_to_roof_pressed_mm": 0.6,
   "hub_to_switch_flange_pressed_mm": 0.4,
