@@ -55,7 +55,7 @@ struct StudioRootView: View {
             TabView(selection: $selectedTab) {
                 ReportView(isToday: true, onStartRecording: openRecorder, onDeleteEvent: deleteDayEvent)
                     .tag(0).toolbar(.hidden, for: .tabBar)
-                RecordingView(searchFocused: $isRecordingSearchFocused, onStartRecording: openRecorder).tag(1).toolbar(.hidden, for: .tabBar)
+                RecordingView(searchFocused: $isRecordingSearchFocused).tag(1).toolbar(.hidden, for: .tabBar)
                 ReportView(isToday: false).tag(2).toolbar(.hidden, for: .tabBar)
             }
             VStack(spacing: 0) {

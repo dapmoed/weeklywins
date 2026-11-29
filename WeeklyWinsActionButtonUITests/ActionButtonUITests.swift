@@ -134,39 +134,6 @@ final class ActionButtonUITests: XCTestCase {
     }
 
     @MainActor
-    func testRecordingPeriodSwipesInBothDirections() {
-        continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
-        app.launch()
-        app.buttons["studio-tab-1"].tap()
-
-        for mode in ["Неделя", "Месяц"] {
-            app.buttons["recording-period-mode"].tap()
-            app.buttons[mode].tap()
-            let range = app.staticTexts["recording-period-range"]
-            XCTAssertTrue(range.waitForExistence(timeout: 5))
-            let initial = range.label
-            range.swipeRight()
-            let previous = range.label
-            XCTAssertNotEqual(previous, initial, mode)
-            range.swipeUp()
-            XCTAssertEqual(range.label, previous)
-            range.swipeLeft()
-            XCTAssertEqual(range.label, initial)
-            range.swipeLeft()
-            XCTAssertNotEqual(range.label, initial)
-            range.swipeRight()
-            XCTAssertEqual(range.label, initial)
-            XCTAssertEqual(app.buttons["recording-period-mode"].label, mode)
-        }
-
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "A07-recording-period"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-    }
-
-    @MainActor
     func testCaptureFinalOverviewScreens() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
@@ -317,8 +284,6 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["studio-tab-1"].tap()
         let search = app.textFields["recording-search"]
         let row = app.buttons.matching(identifier: "recording-row").firstMatch
-        let play = app.buttons["Прослушать"]
-        let position = app.sliders["recording-playback-position"]
         for marker in ["AUDIT8", "AUDIT60", "AUDIT300"] {
             search.tap()
             search.typeText(marker)
@@ -326,66 +291,12 @@ final class ActionButtonUITests: XCTestCase {
             XCTAssertFalse(app.buttons["studio-tab-1"].exists)
             XCTAssertLessThan(row.label.count, 220)
             XCTAssertTrue(row.label.contains(marker))
+            XCTAssertEqual(row.value as? String, "Воспроизведение остановлено")
             row.tap()
-            XCTAssertTrue(play.waitForExistence(timeout: 5))
-            XCTAssertTrue(position.isEnabled)
-            if marker != "AUDIT8" {
-                let startPosition = position.value as? String
-                position.adjust(toNormalizedSliderPosition: 0.72)
-                XCTAssertNotEqual(position.value as? String, startPosition)
-                XCTAssertTrue(play.isHittable)
-            }
-            play.tap()
-            XCTAssertTrue(app.buttons["Пауза"].waitForExistence(timeout: 5))
-            app.buttons["Пауза"].tap()
-            if marker == "AUDIT300" {
-                XCTAssertTrue(app.buttons["Изменить текст"].isHittable)
-                XCTAssertTrue(app.buttons["События"].isHittable)
-                let full = app.buttons["show-full-transcript"]
-                XCTAssertTrue(full.isHittable)
-                let details = XCTAttachment(screenshot: app.screenshot())
-                details.name = "A08-reaudit-long-recording"
-                details.lifetime = .keepAlways
-                add(details)
-                full.tap()
-                let fullText = app.staticTexts["full-transcript"]
-                XCTAssertTrue(fullText.waitForExistence(timeout: 5))
-                XCTAssertGreaterThan(fullText.label.count, 1_000)
-                app.buttons["Готово"].tap()
-                app.buttons["Изменить текст"].tap()
-                let editor = app.textViews["transcriptEditor"]
-                XCTAssertTrue(editor.waitForExistence(timeout: 5))
-                editor.tap()
-                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-                app.buttons["transcript-keyboard-done"].tap()
-                XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-                app.buttons["Отмена"].tap()
-                app.buttons["События"].tap()
-                let list = app.collectionViews.firstMatch
-                let first = list.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "AUDIT300 Сегодня")).firstMatch
-                let second = list.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "посмотрел список")).firstMatch
-                let undo = app.buttons["review-undo-deletion"]
-                for event in [first, second] {
-                    for _ in 0..<4 where !event.isHittable { list.swipeDown(velocity: .slow) }
-                    event.tap()
-                    let delete = list.buttons["Удалить событие"].firstMatch
-                    for _ in 0..<4 where !delete.isHittable { list.swipeUp(velocity: .slow) }
-                    delete.tap()
-                    XCTAssertTrue(undo.isHittable)
-                }
-                let undoScreenshot = XCTAttachment(screenshot: app.screenshot())
-                undoScreenshot.name = "A10-reaudit-undo"
-                undoScreenshot.lifetime = .keepAlways
-                add(undoScreenshot)
-                undo.tap()
-                XCTAssertTrue(second.waitForExistence(timeout: 5))
-                XCTAssertTrue(undo.isHittable)
-                undo.tap()
-                XCTAssertTrue(first.waitForExistence(timeout: 5))
-                XCTAssertFalse(undo.exists)
-                app.buttons["Назад"].tap()
-            }
-            app.buttons["recording-details-back"].tap()
+            let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Идёт воспроизведение"), object: row)
+            XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 4), .completed)
+            XCTAssertFalse(app.navigationBars["Запись"].exists)
+            row.tap()
             XCTAssertTrue(search.waitForExistence(timeout: 5))
             XCTAssertFalse(app.keyboards.firstMatch.exists)
             app.buttons["Очистить поиск"].tap()
@@ -439,7 +350,7 @@ final class ActionButtonUITests: XCTestCase {
     }
 
     @MainActor
-    func testRedesignAuditMissingAudioStillAllowsManualEditing() throws {
+    func testRedesignAuditMissingAudioKeepsRecordingInList() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["RUN_REDESIGN_AUDIT_FIXTURE"] == "1",
                           "Run with the failed recording fixture without an audio file.")
         continueAfterFailure = false
@@ -453,11 +364,10 @@ final class ActionButtonUITests: XCTestCase {
         for _ in 0..<6 where !failed.isHittable { list.swipeUp(velocity: .slow) }
         XCTAssertTrue(failed.isHittable)
         failed.tap()
-        XCTAssertTrue(app.staticTexts["recording-audio-unavailable"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Прослушать"].exists)
-        XCTAssertFalse(app.sliders["recording-playback-position"].exists)
-        app.buttons["Изменить текст"].tap()
-        XCTAssertTrue(app.textViews["transcriptEditor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Не удалось выполнить действие"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Готово"].tap()
+        XCTAssertTrue(failed.exists)
+        XCTAssertFalse(app.navigationBars["Запись"].exists)
     }
 
     @MainActor
@@ -505,9 +415,11 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["reset-category-filter"].tap()
         XCTAssertTrue(app.staticTexts["В этот день нет событий"].waitForExistence(timeout: 5))
         app.buttons[offset < 0 ? "Следующий день" : "Предыдущий день"].tap()
-        app.buttons["Открыть аудио: Подготовил отчёт"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Подготовил отчёт")).firstMatch.tap()
+        app.buttons["Открыть аудиозапись и текст"].tap()
         XCTAssertTrue(app.buttons["Прослушать"].waitForExistence(timeout: 5))
         app.buttons["recording-details-back"].tap()
+        app.navigationBars["Событие"].swipeDown()
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
 
         app.terminate()
@@ -562,10 +474,11 @@ final class ActionButtonUITests: XCTestCase {
         let search = app.textFields["recording-search"]
         search.tap()
         search.typeText("Подготовил отчёт\n")
-        app.buttons["recording-row"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Прослушать"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.sliders["recording-playback-position"].isEnabled)
-        app.buttons["recording-details-back"].tap()
+        let audioRow = app.buttons["recording-row"].firstMatch
+        XCTAssertTrue(audioRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(audioRow.isEnabled)
+        audioRow.tap()
+        XCTAssertFalse(app.navigationBars["Запись"].exists)
         app.buttons["studio-tab-0"].tap()
         XCTAssertFalse(card.exists)
 
@@ -889,7 +802,7 @@ final class ActionButtonUITests: XCTestCase {
         let failure = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ошибка расшифровки")).firstMatch
         XCTAssertTrue(failure.waitForExistence(timeout: 5), app.debugDescription)
         failure.tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["transcript-preview"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Прослушать"].exists)
         app.buttons["Настройки распознавания"].tap()
         XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 5))
@@ -934,109 +847,25 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["Повторить расшифровку"].firstMatch.tap()
         XCTAssertTrue(failure.waitForExistence(timeout: 10))
         failure.tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["transcript-preview"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Прослушать"].exists)
         #endif
-    }
-
-    @MainActor
-    func testEventReviewDraftRestoresAndMergeRequiresConfirmation() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
-        app.launch()
-        app.buttons["Записать"].tap()
-        XCTAssertTrue(app.staticTexts["Идёт запись"].waitForExistence(timeout: 5))
-        app.buttons["recorder-stop"].tap()
-        openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let transcript = app.textViews["transcriptEditor"]
-        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
-        transcript.tap()
-        transcript.typeText("Подготовил отчёт. Купил хлеб.")
-        app.buttons["save-transcript"].tap()
-        app.buttons["События"].tap()
-        XCTAssertTrue(app.buttons["Подготовил отчёт, Без категории"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["recording-details-back"].exists)
-        app.buttons["Подготовил отчёт, Без категории"].tap()
-        let title = app.textFields["review-event-text"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
-        title.tap()
-        title.typeText("Уточнил ")
-        let editedTitle = try XCTUnwrap(title.value as? String)
-        app.terminate()
-        app.launch()
-        app.buttons["studio-tab-1"].tap()
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["События"].tap()
-        XCTAssertTrue(app.staticTexts[editedTitle].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Назад"].tap()
-        XCTAssertTrue(app.buttons["Сохранить и закрыть"].waitForExistence(timeout: 5))
-        app.buttons["Сохранить и закрыть"].tap()
-        app.buttons["События"].tap()
-        let compact = XCTAttachment(screenshot: app.screenshot())
-        compact.name = "A10-event-review"
-        compact.lifetime = .keepAlways
-        add(compact)
-        app.buttons["Купил хлеб, Без категории"].tap()
-        let merge = app.buttons["Объединить с предыдущим"]
-        if !merge.isHittable { app.swipeUp() }
-        merge.tap()
-        XCTAssertTrue(app.navigationBars["Объединить дела"].waitForExistence(timeout: 5))
-        let firstSource = app.staticTexts["merge-source-0"]
-        let secondSource = app.staticTexts["merge-source-1"]
-        XCTAssertTrue(firstSource.label.contains("Подготовил отчёт"))
-        XCTAssertTrue(secondSource.label.contains("Купил хлеб"))
-        let proposalText = try XCTUnwrap(app.textFields.matching(identifier: "review-event-text")
-            .allElementsBoundByIndex.first(where: { $0.isHittable }))
-        proposalText.tap()
-        proposalText.typeText("Проверил ")
-        let mergeText = try XCTUnwrap(proposalText.value as? String)
-        app.terminate()
-        app.launch()
-        app.buttons["studio-tab-1"].tap()
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["События"].tap()
-        XCTAssertTrue(app.navigationBars["Объединить дела"].waitForExistence(timeout: 5))
-        let restoredProposal = try XCTUnwrap(app.textFields.matching(identifier: "review-event-text")
-            .allElementsBoundByIndex.first(where: { $0.isHittable }))
-        XCTAssertEqual(restoredProposal.value as? String, mergeText)
-        XCTAssertTrue(firstSource.exists)
-        XCTAssertTrue(secondSource.exists)
-        let preview = XCTAttachment(screenshot: app.screenshot())
-        preview.name = "A17-merge-confirmation"
-        preview.lifetime = .keepAlways
-        add(preview)
-        app.buttons["Отмена"].tap()
-        XCTAssertTrue(app.staticTexts["Купил хлеб"].exists)
-        app.buttons["Купил хлеб, Без категории"].tap()
-        if !merge.isHittable { app.swipeUp() }
-        merge.tap()
-        app.buttons["Объединить"].tap()
-        app.buttons["Готово"].tap()
-        app.buttons["События"].tap()
-        XCTAssertTrue(app.staticTexts[editedTitle + ". Купил хлеб"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Купил хлеб, Без категории"].exists)
     }
 
     @MainActor
     func testReportPeriodsUpdateShareTextAcrossTabs() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
+        let marker = UUID().uuidString.prefix(6)
+        let work = "Подготовил отчёт \(marker)"
+        let home = "Купил хлеб \(marker)"
+        configureRecordingFixture(app, transcript: "\(work). \(home).")
         app.launch()
         app.buttons["Записать"].tap()
         XCTAssertTrue(app.staticTexts["Идёт запись"].waitForExistence(timeout: 5))
         app.buttons["recorder-stop"].tap()
-        openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText("Работал два часа. Купил хлеб.")
-        app.buttons["save-transcript"].tap()
-        app.buttons["recording-details-back"].tap()
         app.buttons["studio-tab-2"].tap()
+        selectReportCategory("Все", in: app)
         func attach(_ name: String) {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = name
@@ -1050,10 +879,13 @@ final class ActionButtonUITests: XCTestCase {
         XCTAssertTrue(menuButton.waitForExistence(timeout: 5))
 
         // Неделя (по умолчанию): текст сгруппирован по дням.
+        let reportText = app.staticTexts["report-share-text"]
+        let generated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", work), object: reportText)
+        XCTAssertEqual(XCTWaiter.wait(for: [generated], timeout: 10), .completed)
         let weekText = shareLabel()
         XCTAssertTrue(weekText.contains("Неделя"), weekText)
-        XCTAssertTrue(weekText.contains("Работал два часа (2 ч 0 мин)"), weekText)
-        XCTAssertTrue(weekText.contains("Купил хлеб"), weekText)
+        XCTAssertTrue(weekText.contains(work), weekText)
+        XCTAssertTrue(weekText.contains(home), weekText)
         XCTAssertTrue(app.buttons["report-share-button"].isHittable)
         attach("A14-report-week")
 
@@ -1064,7 +896,7 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["Готово"].tap()
         let dayText = shareLabel()
         XCTAssertTrue(dayText.contains("Дела за"), dayText)
-        XCTAssertTrue(dayText.contains("Купил хлеб"), dayText)
+        XCTAssertTrue(dayText.contains(home), dayText)
         attach("A13-report-day")
 
         // Месяц: группировка по неделям, заголовок — текущий месяц.
@@ -1075,8 +907,8 @@ final class ActionButtonUITests: XCTestCase {
         monthFormatter.locale = Locale(identifier: "ru_RU")
         monthFormatter.dateFormat = "LLLL yyyy"
         let monthTitle = monthFormatter.string(from: .now).capitalized
-        XCTAssertTrue(monthText.contains(monthTitle), monthText)
-        XCTAssertTrue(monthText.contains("Работал два часа"), monthText)
+        XCTAssertTrue(monthText.localizedCaseInsensitiveContains(monthTitle), monthText)
+        XCTAssertTrue(monthText.contains(work), monthText)
         attach("A15-report-month")
 
         // Свой период: две даты в одном календаре.
@@ -1090,7 +922,7 @@ final class ActionButtonUITests: XCTestCase {
         XCTAssertTrue(rangeCalendar.waitForNonExistence(timeout: 5))
         let customText = shareLabel()
         XCTAssertTrue(customText.contains("Дела за"), customText)
-        XCTAssertTrue(customText.contains("Работал два часа"), customText)
+        XCTAssertTrue(customText.contains(work), customText)
         attach("A16-report-custom")
 
         // Состояние периода сохраняется при переключении вкладок.
@@ -1206,6 +1038,8 @@ final class ActionButtonUITests: XCTestCase {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
+        let title = "Обсудил планы \(UUID().uuidString.prefix(6))"
+        configureRecordingFixture(app, transcript: "\(title). Купил хлеб.")
         app.launch()
         addTeardownBlock { @MainActor in
             app.activate()
@@ -1215,18 +1049,8 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["Записать"].tap()
         XCTAssertTrue(app.buttons["recorder-stop"].waitForExistence(timeout: 10))
         app.buttons["recorder-stop"].tap()
-        openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText("Обсудил планы на выходные. Купил хлеб.")
-        app.buttons["save-transcript"].tap()
-        app.buttons["recording-details-back"].tap()
-
         app.buttons["studio-tab-0"].tap()
-        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Обсудил планы")).firstMatch
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
         card.tap()
         XCTAssertTrue(app.navigationBars["Событие"].waitForExistence(timeout: 5))
@@ -1255,6 +1079,10 @@ final class ActionButtonUITests: XCTestCase {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
+        let marker = UUID().uuidString.prefix(6)
+        let title = "Подготовил отчёт \(marker)"
+        let neighbor = "Купил хлеб \(marker)"
+        configureRecordingFixture(app, transcript: "\(title). \(neighbor).")
         app.launch()
         addTeardownBlock { @MainActor in
             app.activate()
@@ -1264,19 +1092,6 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["Записать"].tap()
         XCTAssertTrue(app.buttons["recorder-stop"].waitForExistence(timeout: 10))
         app.buttons["recorder-stop"].tap()
-        openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        let marker = UUID().uuidString.prefix(6)
-        let title = "Подготовил отчёт \(marker)"
-        let neighbor = "Купил хлеб \(marker)"
-        editor.tap()
-        editor.typeText(title + ". " + neighbor + ".")
-        app.buttons["save-transcript"].tap()
-        app.buttons["recording-details-back"].tap()
-
         app.buttons["studio-tab-2"].tap()
         let reportMenu = app.buttons["Выбрать период"]
         XCTAssertTrue(reportMenu.waitForExistence(timeout: 5))
@@ -1288,7 +1103,7 @@ final class ActionButtonUITests: XCTestCase {
         func revealCard(_ element: XCUIElement) {
             let record = app.buttons["Записать"]
             for _ in 0..<20 {
-                if element.exists && element.isHittable && element.frame.maxY < record.frame.minY { return }
+                if element.isHittable && (!record.isHittable || element.frame.maxY < record.frame.minY) { return }
                 app.scrollViews.firstMatch.swipeUp(velocity: .fast)
             }
             XCTFail("Could not reveal the saved event in the current view.")
@@ -1303,29 +1118,28 @@ final class ActionButtonUITests: XCTestCase {
             XCTAssertTrue(header.waitForNonExistence(timeout: 5))
         }
 
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
         revealCard(card)
         card.tap()
         let edit = app.buttons["edit-event"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         let eventTime = app.descendants(matching: .any)["event-time"].firstMatch
-        XCTAssertEqual(eventTime.value as? String, "Не указано", app.debugDescription)
+        XCTAssertEqual(eventTime.label, "Время записи")
+        XCTAssertFalse((eventTime.value as? String ?? "").isEmpty)
         let detail = XCTAttachment(screenshot: app.screenshot())
         detail.name = "A11-event-detail"
         detail.lifetime = .keepAlways
         add(detail)
         if !edit.isHittable { app.swipeUp() }
         edit.tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Категория,")).firstMatch.tap()
-        app.buttons["Дом"].firstMatch.tap()
-        let duration = app.switches["Указать длительность"]
-        duration.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        let minutes = app.textFields["event-duration-minutes"]
-        XCTAssertTrue(minutes.waitForExistence(timeout: 5), app.debugDescription)
-        minutes.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        app.buttons["event-category"].tap()
+        app.sheets.buttons["Дом"].tap()
+        let eventTitle = app.descendants(matching: .any)["event-editor-title"].firstMatch
+        eventTitle.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        minutes.typeText(XCUIKeyboardKey.delete.rawValue + "2")
-        XCTAssertEqual(minutes.value as? String, "2")
+        eventTitle.typeText(" проверено")
+        let savedTitle = try XCTUnwrap(eventTitle.value as? String)
         let save = app.buttons["save-event"]
         XCTAssertTrue(save.isHittable)
         XCTAssertLessThanOrEqual(save.frame.maxY, keyboard.frame.minY)
@@ -1334,10 +1148,11 @@ final class ActionButtonUITests: XCTestCase {
         editorKeyboard.lifetime = .keepAlways
         add(editorKeyboard)
         save.tap()
-        XCTAssertTrue(app.staticTexts["Длительность"].waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertEqual(edit.label, savedTitle)
         dismissEvent()
         app.buttons["studio-tab-2"].tap()
-        app.buttons["Дом"].firstMatch.tap()
+        selectReportCategory("Дом", in: app)
         func shareLabel() -> String { app.staticTexts["report-share-text"].label }
         for item in ["День", "Неделя (текущая)", "Месяц"] {
             reportMenu.tap()
@@ -1347,7 +1162,7 @@ final class ActionButtonUITests: XCTestCase {
                 app.buttons["Готово"].tap()
             }
             let text = shareLabel()
-            XCTAssertTrue(text.contains("\(title) (2 мин)"), text)
+            XCTAssertTrue(text.contains(savedTitle), text)
         }
 
         app.buttons["studio-tab-0"].tap()
@@ -1356,7 +1171,6 @@ final class ActionButtonUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         if !edit.isHittable { app.swipeUp() }
         edit.tap()
-        let eventTitle = app.descendants(matching: .any)["event-editor-title"].firstMatch
         XCTAssertTrue(eventTitle.waitForExistence(timeout: 5), app.debugDescription)
         eventTitle.tap()
         eventTitle.typeText(" Черновик")
@@ -1384,9 +1198,15 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["studio-tab-0"].tap()
         revealCard(neighboringCard)
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        app.buttons["studio-tab-2"].tap()
+        XCTAssertTrue(app.staticTexts["За этот период нет событий"].waitForExistence(timeout: 5))
+        selectReportCategory("Все", in: app)
+        let remaining = shareLabel()
+        XCTAssertFalse(remaining.contains(savedTitle), remaining)
+        XCTAssertTrue(remaining.contains(neighbor), remaining)
 
         app.terminate()
-        app.launchArguments = [
+        app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
             UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
         ]
@@ -1415,6 +1235,8 @@ final class ActionButtonUITests: XCTestCase {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
+        let title = "Подготовил отчёт \(UUID().uuidString.prefix(6))"
+        configureRecordingFixture(app, transcript: title + ".")
         app.launch()
         addTeardownBlock { @MainActor in
             app.activate()
@@ -1467,14 +1289,7 @@ final class ActionButtonUITests: XCTestCase {
         let savedAudio = app.buttons["open-saved-audio"]
         XCTAssertTrue(savedAudio.waitForExistence(timeout: 5))
         savedAudio.tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5))
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        let title = "Подготовил отчёт \(UUID().uuidString.prefix(6))"
-        editor.tap()
-        editor.typeText(title + ".")
-        app.buttons["save-transcript"].tap()
+        XCTAssertTrue(app.staticTexts["transcript-preview"].waitForExistence(timeout: 5))
         app.buttons["recording-details-back"].tap()
         XCTAssertEqual(datePicker.value as? String, selectedLabel)
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
@@ -1550,68 +1365,18 @@ final class ActionButtonUITests: XCTestCase {
     }
 
     @MainActor
-    func testTranscriptDraftSurvivesAppRelaunchAndCanBeDiscarded() throws {
+    func testRecordingSearchAndSwipeDeletion() throws {
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
-        app.launch()
-        app.buttons["Записать"].tap()
-        XCTAssertTrue(app.staticTexts["Идёт запись"].waitForExistence(timeout: 5))
-        app.buttons["recorder-stop"].tap()
-        openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        let marker = "Черновик после перезапуска"
-        editor.typeText(marker)
-        XCTAssertTrue(app.staticTexts["Черновик сохранён"].waitForExistence(timeout: 5))
-        app.terminate()
-        app.launchArguments = [
-            "-UIPreferredContentSizeCategoryName",
-            UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
-        ]
-        app.launch()
-        app.buttons["studio-tab-1"].tap()
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertEqual(editor.value as? String, marker)
-        XCTAssertTrue(app.staticTexts["Расшифровка"].isHittable)
-        XCTAssertTrue(app.buttons["save-transcript"].isHittable)
-        editor.tap()
-        XCTAssertTrue(app.buttons["transcript-keyboard-done"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["save-transcript"].isHittable)
-        let largest = XCTAttachment(screenshot: app.screenshot())
-        largest.name = "A09-transcript-editor-largest-text"
-        largest.lifetime = .keepAlways
-        add(largest)
-        app.buttons["Отмена"].tap()
-        app.buttons["Отбросить изменения"].tap()
-        let preview = app.buttons["transcript-preview"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        XCTAssertNotEqual(preview.label, marker)
-        app.buttons["recording-details-back"].tap()
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        XCTAssertFalse(editor.exists)
-    }
-
-    @MainActor
-    func testRecordingSearchAndConfirmedDeletion() throws {
-        let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
-        app.launch()
         let marker = "Проверка удаления \(UUID().uuidString)"
+        configureRecordingFixture(app, transcript: marker)
+        app.launch()
         app.buttons["Записать"].tap()
         XCTAssertTrue(app.buttons["recorder-stop"].waitForExistence(timeout: 5))
         app.buttons["recorder-stop"].tap()
         openRecordingsAfterSaving(app)
-        app.buttons.matching(identifier: "recording-row").firstMatch.tap()
-        app.buttons["Изменить текст"].tap()
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText(marker)
-        app.buttons["save-transcript"].tap()
-        app.buttons["recording-details-back"].tap()
+        let row = app.buttons.matching(identifier: "recording-row").firstMatch
+        let transcribed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", marker), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [transcribed], timeout: 10), .completed)
         let search = app.textFields["recording-search"]
         search.tap()
         search.typeText(marker)
@@ -1626,17 +1391,17 @@ final class ActionButtonUITests: XCTestCase {
         search.typeText("\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["studio-tab-1"].isHittable)
-        XCTAssertTrue(app.buttons["Записать"].isHittable)
         XCTAssertEqual(app.buttons.matching(identifier: "recording-row").count, 1)
-        app.buttons["Действия записи"].firstMatch.tap()
-        app.buttons["Удалить запись"].tap()
-        app.buttons["Удалить запись"].tap()
+        row.swipeLeft()
+        let delete = app.buttons["recording-swipe-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
         XCTAssertTrue(app.staticTexts["Ничего не найдено"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "recording-row").count, 0)
     }
 
     @MainActor
-    func testRecordingListGroupsDaysAndKeepsMenuReachableAtLargestTextSize() throws {
+    func testRecordingListGroupsDaysAndKeepsPlaybackReachableAtLargestTextSize() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["RUN_RECORDINGS_LAYOUT_FIXTURE"] == "1",
                           "Run with the two-day Simulator recording fixture.")
         continueAfterFailure = false
@@ -1668,10 +1433,10 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["studio-tab-1"].tap()
         XCTAssertTrue(todayHeading.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(todayHeading.frame.height, 30)
-        let menu = app.buttons["Действия записи"].firstMatch
-        XCTAssertTrue(menu.isHittable)
-        XCTAssertGreaterThanOrEqual(menu.frame.width, 44)
-        XCTAssertLessThan(menu.frame.maxY, app.buttons["Записать"].frame.minY)
+        let row = rows.firstMatch
+        XCTAssertTrue(row.isHittable)
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        XCTAssertTrue(app.textFields["recording-search"].isHittable)
         let largest = XCTAttachment(screenshot: app.screenshot())
         largest.name = "A07-recording-largest-text"
         largest.lifetime = .keepAlways
@@ -1683,6 +1448,8 @@ final class ActionButtonUITests: XCTestCase {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.weeklywins.app")
+        let eventTitle = "Проверил отчёт \(UUID().uuidString.prefix(6))"
+        configureRecordingFixture(app, transcript: eventTitle + ".")
         app.launch()
         addTeardownBlock { @MainActor in
             app.activate()
@@ -1704,6 +1471,8 @@ final class ActionButtonUITests: XCTestCase {
         capture.name = "A05-recording-controls"
         capture.lifetime = .keepAlways
         add(capture)
+        let elapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "00:03"), object: timer)
+        XCTAssertEqual(XCTWaiter.wait(for: [elapsed], timeout: 6), .completed)
         app.buttons["recorder-stop"].tap()
         let savedAudio = app.buttons["open-saved-audio"]
         XCTAssertTrue(savedAudio.waitForExistence(timeout: 5), app.debugDescription)
@@ -1712,45 +1481,28 @@ final class ActionButtonUITests: XCTestCase {
         confirmation.lifetime = .keepAlways
         add(confirmation)
         savedAudio.tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["transcript-preview"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["События"].exists)
+        XCTAssertFalse(app.buttons["Изменить текст"].exists)
+        XCTAssertFalse(app.buttons["Расшифровать заново"].exists)
         app.buttons["recording-details-back"].tap()
         app.buttons["studio-tab-1"].tap()
 
         let recordingRow = app.buttons.matching(identifier: "recording-row").firstMatch
         XCTAssertTrue(recordingRow.waitForExistence(timeout: 5), app.debugDescription)
-        let recordButton = app.buttons["day-floating-record"]
-        XCTAssertTrue(recordButton.isHittable)
-        XCTAssertLessThan(recordButton.frame.midX, app.windows.firstMatch.frame.midX)
+        XCTAssertFalse(app.buttons["day-floating-record"].exists)
+        XCTAssertFalse(app.buttons["recording-period-mode"].exists)
+        XCTAssertTrue(app.textFields["recording-search"].exists)
+        recordingRow.tap()
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Идёт воспроизведение"), object: recordingRow)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 4), .completed)
+        XCTAssertFalse(app.navigationBars["Запись"].exists)
         let recordingsList = XCTAttachment(screenshot: app.screenshot())
-        recordingsList.name = "A07-recordings-floating-record"
+        recordingsList.name = "A07-recordings-inline-playback"
         recordingsList.lifetime = .keepAlways
         add(recordingsList)
         recordingRow.tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Расшифровать"].exists)
-        let editor = app.textViews["transcriptEditor"]
-        XCTAssertFalse(editor.exists)
-        app.buttons["Изменить текст"].tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.sliders["Позиция аудио"].exists)
-        editor.tap()
-        let eventTitle = "Проверил отчёт \(UUID().uuidString.prefix(6))"
-        editor.typeText(eventTitle + ".")
-        let keyboardDone = app.buttons["transcript-keyboard-done"]
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 5), app.debugDescription)
-        let editorScreenshot = XCTAttachment(screenshot: app.screenshot())
-        editorScreenshot.name = "A09-transcript-editor-keyboard"
-        editorScreenshot.lifetime = .keepAlways
-        add(editorScreenshot)
-        keyboardDone.tap()
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
-        app.buttons["save-transcript"].tap()
-        XCTAssertTrue(app.buttons["transcript-preview"].waitForExistence(timeout: 5))
-        let detailsScreenshot = XCTAttachment(screenshot: app.screenshot())
-        detailsScreenshot.name = "A08-recording-details"
-        detailsScreenshot.lifetime = .keepAlways
-        add(detailsScreenshot)
-        app.buttons["recording-details-back"].tap()
+        XCTAssertEqual(recordingRow.value as? String, "Воспроизведение остановлено")
         app.buttons["studio-tab-0"].tap()
         let event = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", eventTitle)).firstMatch
         for _ in 0..<32 {
@@ -1759,21 +1511,26 @@ final class ActionButtonUITests: XCTestCase {
         }
         XCTAssertTrue(event.isHittable, app.debugDescription)
         XCTAssertLessThan(event.frame.maxY, startRecording.frame.minY - 12)
-        let audio = app.buttons["Открыть аудио: " + eventTitle]
-        XCTAssertTrue(audio.isHittable)
-        // Allow for floating-point error in the accessibility frame.
-        XCTAssertGreaterThanOrEqual(audio.frame.width, 44 - 0.01)
-        XCTAssertGreaterThanOrEqual(audio.frame.height, 44 - 0.01)
-        audio.tap()
-        let sourceText = app.buttons["transcript-preview"]
-        XCTAssertTrue(sourceText.waitForExistence(timeout: 5))
-        XCTAssertTrue(sourceText.label.contains(eventTitle))
-        app.buttons["recording-details-back"].tap()
-        XCTAssertTrue(sourceText.waitForNonExistence(timeout: 5))
         event.tap()
         XCTAssertTrue(app.buttons["edit-event"].waitForExistence(timeout: 5))
         app.buttons["Открыть аудиозапись и текст"].tap()
-        XCTAssertTrue(app.staticTexts["source-transcript"].waitForExistence(timeout: 5))
+        let source = app.staticTexts["source-transcript"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(source.label.contains(eventTitle))
+        XCTAssertTrue(app.buttons["Прослушать"].isEnabled)
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]
+        app.launch()
+        app.buttons["studio-tab-1"].tap()
+        XCTAssertTrue(recordingRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(recordingRow.isHittable)
+        XCTAssertGreaterThanOrEqual(recordingRow.frame.height, 44)
+        XCTAssertTrue(app.textFields["recording-search"].isHittable)
+        let largest = XCTAttachment(screenshot: app.screenshot())
+        largest.name = "A07-recordings-inline-largest-text"
+        largest.lifetime = .keepAlways
+        add(largest)
         #else
         throw XCTSkip("This recorder-flow check is for Simulator; Action Button end-to-end is covered by the device test.")
         #endif
@@ -1794,26 +1551,22 @@ final class ActionButtonUITests: XCTestCase {
         let settings = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
         let build = app.descendants(matching: .any)["settings-build"].firstMatch
-        if largestText {
-            let list = app.collectionViews.firstMatch
-            XCTAssertTrue(list.waitForExistence(timeout: 5))
-            for _ in 0..<12 where !build.isHittable { list.swipeUp() }
-            XCTAssertTrue(build.isHittable, app.debugDescription)
-        } else {
-            XCTAssertTrue(build.waitForExistence(timeout: 5))
+        if !largestText {
             XCTAssertTrue(app.staticTexts["Офлайн-распознавание"].exists)
         }
+        for _ in 0..<12 where !build.isHittable { list.swipeUp() }
+        XCTAssertTrue(build.isHittable, app.debugDescription)
         XCTAssertNotNil((build.value as? String).flatMap(Int.init))
         let settingsScreenshot = XCTAttachment(screenshot: app.screenshot())
         settingsScreenshot.name = largestText ? "A18-settings-largest-text" : "A18-settings"
         settingsScreenshot.lifetime = .keepAlways
         add(settingsScreenshot)
         let guide = app.buttons["Настроить кнопку действия"]
-        if largestText {
-            let list = app.collectionViews.firstMatch
-            for _ in 0..<8 where !guide.isHittable { list.swipeDown() }
-        }
+        for _ in 0..<12 where !guide.isHittable { list.swipeDown() }
+        XCTAssertTrue(guide.isHittable, app.debugDescription)
         guide.tap()
         XCTAssertTrue(app.staticTexts["Первоначальная настройка"].waitForExistence(timeout: 5))
         let guideScreenshot = XCTAttachment(screenshot: app.screenshot())
@@ -1988,7 +1741,7 @@ final class ActionButtonUITests: XCTestCase {
         device.press(.home)
         device.press(.action)
         app.activate()
-        XCTAssertTrue(app.buttons["Записать"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Идёт запись"].waitForNonExistence(timeout: 10), app.debugDescription)
         app.buttons["studio-tab-1"].tap()
         XCTAssertTrue(recordingTitles.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         let savedRecordingID = recordingTitles.firstMatch.identifier
@@ -1998,15 +1751,26 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["studio-tab-1"].tap()
         let persistedRecording = app.staticTexts[savedRecordingID]
         XCTAssertTrue(persistedRecording.waitForExistence(timeout: 5), app.debugDescription)
-        persistedRecording.tap()
-        let play = app.buttons["Прослушать"]
-        XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
-        play.tap()
-        XCTAssertTrue(app.buttons["Пауза"].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Пауза"].tap()
+        let recordingRow = app.buttons["recording-row"].firstMatch
+        recordingRow.tap()
+        XCTAssertEqual(recordingRow.value as? String, "Идёт воспроизведение")
+        recordingRow.tap()
+        XCTAssertEqual(recordingRow.value as? String, "Воспроизведение остановлено")
     }
 
     @MainActor
+    private func configureRecordingFixture(_ app: XCUIApplication, transcript: String) {
+        app.launchArguments += ["-hasCompletedOnboarding", "YES"]
+        app.launchEnvironment["WEEKLYWINS_UI_FIXTURE_ID"] = UUID().uuidString
+        app.launchEnvironment["WEEKLYWINS_UI_FIXTURE_TRANSCRIPT"] = transcript
+    }
+
+    private func selectReportCategory(_ title: String, in app: XCUIApplication) {
+        let menu = app.buttons["Категория"].firstMatch
+        if menu.isHittable { menu.tap() }
+        app.buttons[title].firstMatch.tap()
+    }
+
     private func openRecordingsAfterSaving(_ app: XCUIApplication) {
         let tab = app.buttons["studio-tab-1"]
         let ready = XCTNSPredicateExpectation(

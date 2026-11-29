@@ -2,31 +2,13 @@ import SwiftUI
 
 struct RecordingView: View {
     var searchFocused: FocusState<Bool>.Binding
-    var onStartRecording: (() -> Void)?
     @ObservedObject private var recorder = RecordingService.shared
-    @State private var selectedRecording: Recording?
     @State private var query = ""
-    @State private var period: ReportPeriod?
-    @State private var periodDate = Date.now
     @State private var error: String?
-    @State private var isScrolling = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private let recordInset: CGFloat = 20
-
-    private var showsRecordButton: Bool {
-        onStartRecording != nil && !recorder.isRecording && !searchFocused.wrappedValue
-    }
 
     private var recordingsByDay: [Date: [Recording]] {
         let calendar = ReportQuery.calendar
-        let interval = period.flatMap { calendar.dateInterval(of: $0.component, for: periodDate) }
-        let matching = recorder.recordings.filter { recording in
-            if let interval, recording.recordedAt < interval.start || recording.recordedAt >= interval.end {
-                return false
-            }
-            return RecordingSearch.matches(recording, query: query)
-        }
+        let matching = recorder.recordings.filter { RecordingSearch.matches($0, query: query) }
         return Dictionary(grouping: matching) { calendar.startOfDay(for: $0.recordedAt) }
     }
 
@@ -60,17 +42,13 @@ struct RecordingView: View {
             .padding(.leading, 14)
             .padding(.trailing, query.isEmpty ? 14 : 0)
             .background(StudioTheme.surface, in: RoundedRectangle(cornerRadius: StudioTheme.cornerRadius))
-            periodControls
             if groups.isEmpty {
                 ContentUnavailableView(
-                    query.isEmpty && period != nil ? "За этот период нет записей"
-                        : query.isEmpty ? "Пока нет записей" : "Ничего не найдено",
+                    query.isEmpty ? "Пока нет записей" : "Ничего не найдено",
                     systemImage: query.isEmpty ? "waveform" : "magnifyingglass",
-                    description: Text(query.isEmpty ? "Начните голосовую запись кнопкой внизу." : "Попробуйте другое слово или дату.")
+                    description: Text(query.isEmpty ? "Сделайте запись на вкладке «Сегодня»." : "Попробуйте другое слово или дату.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(PeriodSwipe(onShift: shiftPeriod), isEnabled: period != nil)
             } else {
                 List {
                     ForEach(groups.keys.sorted(by: >), id: \.self) { day in
@@ -93,96 +71,33 @@ struct RecordingView: View {
                 .listRowSpacing(12)
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
-                .contentMargins(.bottom, showsRecordButton ? DayRecordButton.diameter + recordInset + 4 : 0,
-                                for: .scrollContent)
-                .onScrollPhaseChange { _, phase in
-                    isScrolling = phase == .interacting || phase == .decelerating || phase == .animating
-                }
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            if showsRecordButton, let onStartRecording {
-                DayRecordButton(isScrolling: isScrolling, isStarting: recorder.isStarting, action: onStartRecording)
-                    .padding(.leading, recordInset)
-                    .padding(.bottom, recordInset)
             }
         }
         .padding(20).background(StudioTheme.background).foregroundStyle(StudioTheme.text)
         .onAppear { recorder.refreshRecordings() }
-        .sheet(item: $selectedRecording) { recording in
-            TranscriptView(recording: recording, recordingService: recorder)
-        }
-        .alert("Не удалось удалить запись", isPresented: Binding(
+        .alert("Не удалось выполнить действие", isPresented: Binding(
             get: { error != nil }, set: { if !$0 { error = nil } }
         )) {
             Button("Готово") { error = nil }
         } message: { Text(error ?? "") }
     }
 
-    private var periodControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Menu {
-                Button("Все записи") { period = nil }
-                ForEach([ReportPeriod.week, .month]) { option in
-                    Button(option.title) {
-                        if period == nil { periodDate = .now }
-                        period = option
-                    }
-                }
-            } label: {
-                Label(period?.title ?? "Все записи", systemImage: "calendar")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("recording-period-mode")
-
-            if let period {
-                HStack(spacing: 4) {
-                    periodArrow(-1, label: "Предыдущий период", icon: "chevron.left")
-                    Text(ReportQuery.periodTitle(period: period, date: periodDate))
-                        .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .accessibilityIdentifier("recording-period-range")
-                    periodArrow(1, label: "Следующий период", icon: "chevron.right")
-                }
-                .background(StudioTheme.surface, in: RoundedRectangle(cornerRadius: StudioTheme.cornerRadius))
-                .contentShape(Rectangle())
-                .simultaneousGesture(PeriodSwipe(onShift: shiftPeriod))
-            }
-        }
-    }
-
-    private func periodArrow(_ offset: Int, label: String, icon: String) -> some View {
-        Button { shiftPeriod(offset) } label: {
-            Image(systemName: icon)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    private func shiftPeriod(_ offset: Int) {
-        guard let period, let shifted = ReportQuery.shiftedDate(periodDate, period: period, offset: offset) else { return }
-        periodDate = shifted
-    }
-
-    private func openRecording(_ recording: Recording) {
-        searchFocused.wrappedValue = false
-        selectedRecording = recording
-    }
-
     private func recordingRow(_ recording: Recording) -> some View {
-        let row = RecordingRow(recording: recording)
+        let isPlaying = recorder.playingRecordingID == recording.id && recorder.isAudioPlaying
+        let row = RecordingRow(recording: recording, isPlaying: isPlaying)
         return Button {
-            openRecording(recording)
+            searchFocused.wrappedValue = false
+            do { try recorder.togglePlayback(id: recording.id) }
+            catch { self.error = error.localizedDescription }
         } label: {
             row.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(recorder.isRecording || recorder.isStarting || recording.audioDeletedAt != nil)
         .accessibilityLabel(row.accessibilitySummary)
+        .accessibilityValue(isPlaying ? "Идёт воспроизведение" : "Воспроизведение остановлено")
+        .accessibilityHint(isPlaying ? "Приостановить воспроизведение" : "Прослушать запись")
         .accessibilityIdentifier("recording-row")
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
         .listRowBackground(Color.clear)
@@ -203,7 +118,7 @@ struct RecordingView: View {
 
 private struct RecordingRow: View {
     let recording: Recording
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let isPlaying: Bool
 
     var accessibilitySummary: String {
         var parts = [title, durationText, statusText]
@@ -217,10 +132,13 @@ private struct RecordingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Image(systemName: "waveform").font(.title2).foregroundStyle(StudioTheme.mint)
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(StudioTheme.background)
+                    .background(StudioTheme.mint, in: Circle())
+                    .opacity(recording.audioDeletedAt == nil ? 1 : 0.4)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
                         .font(.headline)
