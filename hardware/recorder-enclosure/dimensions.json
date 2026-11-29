@@ -51,6 +51,23 @@
     "travel": 3.4,
     "source": "11/12: корпус сопоставлен с делениями линейки. Посадочное окно, шток и ход — оценки для свитча с крестообразным штоком."
   },
+  "housing_fastener": {
+    "thread_diameter": 3,
+    "insert_diameter": 5,
+    "insert_length": 5,
+    "insert_hole_diameter": 4.45,
+    "insert_hole_depth": 6.4,
+    "screw_relief_depth": 12.5,
+    "boss_diameter": 8.2,
+    "screw_length": 8,
+    "max_screw_length": 12,
+    "screw_head_diameter": 5.7,
+    "screw_head_height": 1.65,
+    "screw_clearance_hole": 3.4,
+    "head_recess_diameter": 6.2,
+    "head_recess_depth": 1.85,
+    "source": "Пользователь указал M3 × 5 × 5. Пробная посадка Ø4,45 мм. Модель винта с полукруглой головкой ISO 7380-1."
+  },
   "enclosure": {
     "width": 128,
     "depth": 90,

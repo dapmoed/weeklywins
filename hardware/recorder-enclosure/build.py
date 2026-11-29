@@ -237,6 +237,24 @@ def add(obj, tool):
     boolean(obj, tool, "UNION")
 
 
+def stepped_hole(col, name, x, y, levels):
+    segments = 64
+    vertices = [(x + r*math.cos(i*math.tau/segments), y + r*math.sin(i*math.tau/segments), z)
+                for z, r in levels for i in range(segments)]
+    faces = [tuple(reversed(range(segments))), tuple(range(len(vertices)-segments, len(vertices)))]
+    for ring in range(len(levels)-1):
+        a = ring*segments
+        for i in range(segments):
+            j = (i+1) % segments
+            faces.append((a+i, a+j, a+j+segments, a+i+segments))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    col.objects.link(obj)
+    return obj
+
+
 base = rounded(base_col, "Дно · STL", [(W-.6, DEPTH-.6, R-.3, 0),
     (W, DEPTH, R, .3), (W, DEPTH, R, FLOOR)], graphite)
 shell = rounded(shell_col, "Оболочка · STL", [(W, DEPTH, R, FLOOR),
@@ -275,17 +293,38 @@ label(detail_col, "Обозначение COM", "COM", (LEFT+9, COM_Y, TOP+.02),
 label(detail_col, "Обозначение зарядки", "CHG", (LEFT+9, BAT_Y+charge_y, TOP+.02), 2.45, white, math.pi/2)
 
 fasteners = []
+hardware = D["housing_fastener"]
+thread = hardware["thread_diameter"]
+insert_depth = hardware["insert_hole_depth"]
+relief_depth = hardware["screw_relief_depth"]
+head_seat = hardware["head_recess_depth"]
+screw_length = hardware["screw_length"]
+head_height = hardware["screw_head_height"]
+insert_length = hardware["insert_length"]
+insert_material = material("Латунная вплавляемая вставка", (.62, .34, .065), .68)
 for x in (LEFT+11, -LEFT-11):
-    for y in (FRONT+4.4, -FRONT-4.4):
-        add(shell, cylinder(shell_col, "Бобышка M2.5", 7.4, INNER_ROOF-FLOOR+.3,
+    for y in (FRONT+4.2, -FRONT-4.2):
+        add(shell, cylinder(shell_col, "Стойка под вплавляемую вставку", hardware["boss_diameter"], INNER_ROOF-FLOOR+.3,
                             (x, y, (INNER_ROOF+FLOOR)/2+.15)))
-        cut(shell, cylinder(shell_col, "Пилот под саморез для пластика", 2.0, 7.4,
-                            (x, y, FLOOR+3.5)))
-        cut(base, cylinder(base_col, "Сквозное M2.5", 2.9, FLOOR+2, (x, y, FLOOR/2)))
-        cut(base, cylinder(base_col, "Утопленная головка", 5.4, 2.2, (x, y, .6)))
+        radius = hardware["insert_hole_diameter"]/2
+        relief = hardware["screw_clearance_hole"]/2
+        cut(shell, stepped_hole(shell_col, "Посадка вставки и запас для винта", x, y, [
+            (FLOOR-.25, radius+.5), (FLOOR+.25, radius),
+            (FLOOR+insert_depth, radius), (FLOOR+insert_depth, relief), (FLOOR+relief_depth, relief),
+        ]))
+        cut(base, cylinder(base_col, "Сквозное отверстие винта", hardware["screw_clearance_hole"],
+                           FLOOR+2, (x, y, FLOOR/2)))
+        cut(base, cylinder(base_col, "Выборка под головку", hardware["head_recess_diameter"],
+                           head_seat+.3, (x, y, (head_seat-.3)/2)))
+        insert = cylinder(detail_col, "Вплавляемая вставка", hardware["insert_diameter"],
+                          insert_length, (x, y, FLOOR+insert_length/2), insert_material)
+        cut(insert, cylinder(detail_col, "Проход резьбы", thread, insert_length+1,
+                             (x, y, FLOOR+insert_length/2)))
+        insert["Стойка"] = "Оболочка"
         fasteners.extend([
-            cylinder(detail_col, "Саморез по пластику Ø2,5 × 8", 2.5, 8, (x, y, 4.7), metal),
-            cylinder(detail_col, "Головка самореза", 4.9, 1.35, (x, y, 1), metal),
+            cylinder(detail_col, "Метрический винт", thread, screw_length, (x, y, head_seat+screw_length/2), metal),
+            cylinder(detail_col, "Головка винта", hardware["screw_head_diameter"], head_height,
+                     (x, y, head_seat-head_height/2), metal),
         ])
 
 # Pads establish board height and leave the pin rows clear underneath.
@@ -422,7 +461,8 @@ def assembly_root(name, objects):
 
 lid = assembly_root("Оболочка · подъём для обслуживания",
                     [shell, lens, key_root, components["switch"],
-                     bpy.data.objects["Обозначение COM"], bpy.data.objects["Обозначение зарядки"]])
+                     bpy.data.objects["Обозначение COM"], bpy.data.objects["Обозначение зарядки"],
+                     *(obj for obj in detail_col.objects if obj.get("Стойка") == "Оболочка")])
 screws = assembly_root("Крепёж · извлечение снизу", fasteners)
 for frame, offset in [(1, 0), (220, 0), (230, -14), (310, -14)]:
     screws.location.z = offset
@@ -598,6 +638,25 @@ report = {
     "key.stl": audit_and_export(key, "key.stl", True, KEY_TOP),
 }
 
+# The notch identifies the starting end of the separate fit sample.
+sample_col = collection("Образец посадки вставок")
+sample = rounded(sample_col, "Образец посадки", [(38, 13, 2, 0), (38, 13, 2, 2)])
+cut(sample, box(sample_col, "Метка начала", (5, 4, 3), (-18, -6, 1)))
+sample_top = relief_depth+2
+sample_diameters = [4.3, hardware["insert_hole_diameter"], 4.6]
+for x, diameter in zip((-12, 0, 12), sample_diameters):
+    r = diameter/2
+    add(sample, cylinder(sample_col, "Стойка образца", hardware["boss_diameter"], sample_top-1.7,
+                         (x, 0, (sample_top+1.7)/2)))
+    cut(sample, stepped_hole(sample_col, "Отверстие образца", x, 0, [
+        (sample_top-relief_depth, relief), (sample_top-insert_depth, relief),
+        (sample_top-insert_depth, r), (sample_top-.25, r), (sample_top+.25, r+.5),
+    ]))
+report["insert-fit-sample.stl"] = audit_and_export(sample, "insert-fit-sample.stl", False, 0)
+report["insert-fit-sample.stl"]["hole_diameters_mm_from_notch"] = sample_diameters
+bpy.data.objects.remove(sample, do_unlink=True)
+bpy.data.collections.remove(sample_col)
+
 minimum_gap = KEY_RIM - TRAVEL - TOP
 hub_to_flange = HUB_LOW - TRAVEL - (TOP + 1.3)
 assert minimum_gap > 0 and hub_to_flange > 0
@@ -610,6 +669,20 @@ report["guide_diametral_clearance_mm"] = round(guide_bore_diameter-guide_pin_dia
 report["minimum_guide_engagement_mm"] = round(TOP-max(guide_bottom, pin_bottom), 2)
 report["switch_cut_thickness_mm"] = round(TOP - (TOP - 2.5 + 1), 2)
 report["minimum_nominal_wall_mm"] = wall
+tip_clearance = FLOOR + relief_depth - (head_seat + hardware["max_screw_length"])
+engagement = min(insert_length, head_seat + screw_length - FLOOR)
+boss_wall = round((hardware["boss_diameter"] - hardware["insert_diameter"])/2, 3)
+assert tip_clearance >= 1 and engagement == insert_length and boss_wall >= 1.6
+report["heat_set_fasteners"] = {
+    "count": 4,
+    "nominal_wall_at_insert_mm": round(boss_wall, 2),
+    "screw_engagement_mm": engagement,
+    "screw_tip_clearance_mm": round(tip_clearance, 2),
+    "hole_diameter_mm": hardware["insert_hole_diameter"],
+    "insert_seat_depth_mm": insert_depth,
+    "blind_hole_depth_mm": relief_depth,
+    "screw_length_range_mm": [screw_length, hardware["max_screw_length"]],
+}
 (OUT / "mesh-validation.json").write_text(json.dumps(report, indent=2) + "\n")
 
 bpy.ops.object.select_all(action="DESELECT")

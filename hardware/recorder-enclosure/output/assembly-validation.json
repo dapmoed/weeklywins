@@ -15,6 +15,11 @@
     "pairs": 6,
     "max_intersection_mm3": 0.0
   },
+  "heat_set_blind_seats_checked": 4,
+  "cover_screws_vs_printed_housing": {
+    "pairs": 16,
+    "max_intersection_mm3": 0.0
+  },
   "pcb_snap_tongues_with_open_relief": 4,
   "plug_bodies_vs_walls": {
     "pairs": 4,

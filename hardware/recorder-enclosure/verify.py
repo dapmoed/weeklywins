@@ -70,6 +70,27 @@ report = {
     "switch_vs_enclosure": has_no_overlap("Проём свитча", itertools.product([shell], switch)),
 }
 
+# Probe the four actual blind holes and the assembled screw envelopes.
+hardware = json.loads(Path(__file__).with_name("dimensions.json").read_text())["housing_fastener"]
+inserts = [obj for obj in objects if obj.name.startswith("Вплавляемая вставка")]
+screws = [obj for obj in objects if obj.name.startswith(("Метрический винт", "Головка винта"))]
+assert len(inserts) == 4 and len(screws) == 8
+for insert in inserts:
+    x, y, center_z = insert.matrix_world.translation
+    seam = center_z - hardware["insert_length"]/2
+    probe_height = seam - .2
+    direction = Vector((0, 0, 1))
+    hit, point, *_ = shell.ray_cast(Vector((x, y, probe_height)), direction)
+    assert hit and abs(point.z - seam - hardware["screw_relief_depth"]) < .001
+    inside_seat = (hardware["insert_hole_diameter"]+hardware["screw_clearance_hole"])/4
+    hit, point, *_ = shell.ray_cast(Vector((x+inside_seat, y, probe_height)), direction)
+    assert hit and abs(point.z - seam - hardware["insert_hole_depth"]) < .001
+    outside_bore = hardware["insert_hole_diameter"]/2 + .1
+    hit, point, *_ = shell.ray_cast(Vector((x+outside_bore, y, seam+.5)), Vector((0, 0, -1)))
+    assert hit and point.z >= seam-.001, (x, y, point)
+report["heat_set_blind_seats_checked"] = len(inserts)
+report["cover_screws_vs_printed_housing"] = has_no_overlap("Винты корпуса", itertools.product(screws, [base, shell]))
+
 # Probe the actual floor mesh: each flexure has two open relief slots with
 # a solid tongue between them. Probe the lip above the board edge separately.
 clip_probes = [(-47, 7.5, -1), (-12, 7.5, -1), (24, -9, 1), (26, 9.5, -1)]
