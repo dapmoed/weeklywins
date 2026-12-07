@@ -169,6 +169,18 @@ final class RecordingServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testForegroundRecordingAllowsBluetoothMusicOutput() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = RecordingService(recordingDirectory: directory, isApplicationActive: { true })
+        defer { service.stop() }
+
+        try await service.start()
+        XCTAssertTrue(service.isRecording)
+        XCTAssertTrue(AVAudioSession.sharedInstance().categoryOptions.contains(.allowBluetoothA2DP))
+    }
+
+    @MainActor
     func testShortcutIntentStartsThenStopsRecording() async throws {
         let service = RecordingService.shared
         service.stop()
@@ -177,7 +189,6 @@ final class RecordingServiceTests: XCTestCase {
         XCTAssertTrue(service.isRecording)
         let options = AVAudioSession.sharedInstance().categoryOptions
         XCTAssertTrue(options.contains(.mixWithOthers))
-        XCTAssertTrue(options.contains(.allowBluetoothA2DP), "Recording must keep Bluetooth music output available.")
 
         _ = try await ToggleRecordingIntent().perform()
         XCTAssertFalse(service.isRecording)
