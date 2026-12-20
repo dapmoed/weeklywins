@@ -31,11 +31,29 @@ struct AudioRetentionPolicy: Equatable {
 
 @MainActor
 final class RecordingService: NSObject, ObservableObject, AVAudioRecorderDelegate {
-    static let shared = RecordingService(
-        recordingDirectory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
-        maxRecordingDuration: 300,
-        initialAudioRetentionPolicy: AudioRetentionPreferences.current
-    )
+    static let shared: RecordingService = {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #if DEBUG && targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+        if let id = environment["WEEKLYWINS_UI_FIXTURE_ID"].flatMap(UUID.init(uuidString:)),
+           let transcript = environment["WEEKLYWINS_UI_FIXTURE_TRANSCRIPT"] {
+            return RecordingService(
+                recordingDirectory: documents.appendingPathComponent("ui-tests", isDirectory: true)
+                    .appendingPathComponent(id.uuidString, isDirectory: true),
+                transcriber: UITestTranscriber(text: transcript)
+            )
+        }
+        #endif
+        return RecordingService(recordingDirectory: documents, initialAudioRetentionPolicy: AudioRetentionPreferences.current)
+    }()
+
+    #if DEBUG && targetEnvironment(simulator)
+    private struct UITestTranscriber: Transcriber {
+        let text: String
+
+        func transcribe(audioFileURL: URL, locale: Locale) async throws -> String { text }
+    }
+    #endif
 
     @Published private(set) var transcribingRecordingIDs: Set<UUID> = []
     @Published private(set) var playingRecordingID: UUID?
@@ -59,6 +77,7 @@ final class RecordingService: NSObject, ObservableObject, AVAudioRecorderDelegat
     private let beginAudioCapture: @MainActor (AVAudioRecorder, TimeInterval) -> Bool
     private var automaticTranscriptionTask: Task<Void, Never>?
     private var automaticResumeRequested = false
+    private var isSynchronizingRecorder = false
     private var player: AVAudioPlayer?
     private var playbackTask: Task<Void, Never>?
     private var isPlaybackSessionActive = false
@@ -185,6 +204,31 @@ final class RecordingService: NSObject, ObservableObject, AVAudioRecorderDelegat
         let summary = try store.importRecordings(entries)
         refreshRecordings()
         return summary
+    }
+
+    func synchronizeRecorder(using client: RecorderSyncClient) async throws -> Int {
+        guard !isSynchronizingRecorder else { throw RecorderSyncError.busy }
+        isSynchronizingRecorder = true
+        defer {
+            isSynchronizingRecorder = false
+            refreshRecordings()
+            resumeAutomaticTranscription()
+        }
+
+        try await client.synchronizeClock()
+        let entries = try await client.pendingRecordings()
+        var imported = 0
+        for entry in entries {
+            if !store.hasImportedAudio(id: entry.id) {
+                let audio = try await client.audio(for: entry.id)
+                try Task.checkCancellation()
+                if try store.importAudio(id: entry.id, recordedAt: entry.recordedAt, wav: audio) {
+                    imported += 1
+                }
+            }
+            try await client.acknowledge(entry.id)
+        }
+        return imported
     }
 
     struct DeletedEvent {

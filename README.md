@@ -64,7 +64,7 @@ xcodebuild -project WeeklyWins.xcodeproj \
 ## Структура проекта
 
 - `WeeklyWins/Recording` — запись аудио, локальное хранение, поиск и JSON-обмен.
-- `WeeklyWins/Transcription` — распознавание речи и редактирование расшифровок.
+- `WeeklyWins/Transcription` — распознавание речи и просмотр расшифровок.
 - `WeeklyWins/Events` — извлечение и редактирование событий.
 - `WeeklyWins/Reports` — лента дня и отчёты.
 - `WeeklyWins/Design` и `docs/design` — компоненты интерфейса, спецификация и проверочные снимки.

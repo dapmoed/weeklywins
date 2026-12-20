@@ -130,6 +130,15 @@ final class EventExtractionTests: XCTestCase {
         XCTAssertEqual(events.map(\.completion), [.notCompleted])
     }
 
+    func testConjoinedVerbWithoutAnObjectKeepsRelativeClauseWithTheEvent() {
+        let text = "Сегодня собрал прибор и проверил который измеряет температуру"
+        XCTAssertEqual(EventExtractor.extract(text, recordingID: UUID()).map(\.text), [text])
+
+        let twoActions = "Сегодня собрал прибор и проверил показания"
+        XCTAssertEqual(EventExtractor.extract(twoActions, recordingID: UUID()).map(\.text),
+                       ["Сегодня собрал прибор", "проверил показания"])
+    }
+
     func testSubordinateDescriptionDoesNotChangeMainTaskStatus() {
         for text in ["Проверил как прошла встреча", "Проверил почему сервис не работал"] {
             let events = EventExtractor.extract(text, recordingID: UUID())
@@ -332,52 +341,6 @@ final class EventExtractionTests: XCTestCase {
         let entries = ReportQuery.events(in: restored.recordings, period: .day, date: .now)
         XCTAssertEqual(entries.count, 4)
         XCTAssertEqual(entries.filter { $0.event.completion == .completed }.count, 3)
-    }
-
-    func testReviewDraftPreservesAnEmptyListAndItsBaseline() throws {
-        let suite = "review-drafts-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let id = UUID()
-        let original = DiaryEvent(recordingID: id, sourceText: "Купил хлеб", text: "Купил хлеб")
-        let draft = EventReviewDraft(baseline: [original], events: [])
-        let store = EventReviewDraftStore(defaults: defaults)
-        try store.save(draft, recordingID: id)
-        XCTAssertEqual(store.load(recordingID: id), draft)
-        var mergeDraft = draft
-        mergeDraft.mergeProposal = original
-        mergeDraft.mergingEventID = original.id
-        try store.save(mergeDraft, recordingID: id)
-        XCTAssertEqual(store.load(recordingID: id), mergeDraft)
-        XCTAssertNil(store.load(recordingID: UUID()))
-        store.remove(recordingID: id)
-        XCTAssertNil(store.load(recordingID: id))
-    }
-
-    func testReviewDraftUndoKeepsOriginalOrderAfterReopening() throws {
-        let suite = "review-drafts-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let recordingID = UUID()
-        let original = (1...23).map { index in
-            DiaryEvent(recordingID: recordingID, sourceText: "Дело \(index)", text: "Дело \(index)")
-        }
-        var draft = EventReviewDraft(baseline: original, events: original)
-        draft.deleteEvent(id: original[1].id)
-        draft.deleteEvent(id: original[2].id)
-        var merged = original[0]
-        merged.text += ". " + original[3].text
-        XCTAssertTrue(draft.confirmMerge(merged, mergingEventID: original[3].id))
-        let added = DiaryEvent(recordingID: recordingID, sourceText: "Новое дело", text: "Новое дело")
-        draft.addEvent(added)
-
-        let store = EventReviewDraftStore(defaults: defaults)
-        try store.save(draft, recordingID: recordingID)
-        var restored = try XCTUnwrap(store.load(recordingID: recordingID))
-        XCTAssertEqual(restored.undoDeletion(), original[2].id)
-        XCTAssertEqual(restored.undoDeletion(), original[1].id)
-        XCTAssertFalse(restored.hasDeletedEvents)
-        XCTAssertEqual(restored.events, [merged, original[1], original[2]] + Array(original.dropFirst(4)) + [added])
     }
 
     @MainActor

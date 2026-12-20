@@ -1,0 +1,54 @@
+{
+  "base.stl": {
+    "bounds_mm": [
+      128.0,
+      90.0,
+      9.3
+    ],
+    "volume_mm3": 37494.46,
+    "triangles": 3302,
+    "closed_connected_oriented": true
+  },
+  "shell.stl": {
+    "bounds_mm": [
+      128.0,
+      90.0,
+      28.0
+    ],
+    "volume_mm3": 55106.38,
+    "triangles": 6976,
+    "closed_connected_oriented": true
+  },
+  "key.stl": {
+    "bounds_mm": [
+      36.0,
+      36.0,
+      14.6
+    ],
+    "volume_mm3": 3245.59,
+    "triangles": 1598,
+    "closed_connected_oriented": true
+  },
+  "key_travel_mm": 3.4,
+  "key_to_roof_pressed_mm": 0.6,
+  "hub_to_switch_flange_pressed_mm": 0.4,
+  "guide_pin_diameter_mm": 4.4,
+  "guide_bore_diameter_mm": 5.1,
+  "guide_diametral_clearance_mm": 0.7,
+  "minimum_guide_engagement_mm": 6.8,
+  "switch_cut_thickness_mm": 1.5,
+  "minimum_nominal_wall_mm": 2.4,
+  "heat_set_fasteners": {
+    "count": 4,
+    "nominal_wall_at_insert_mm": 1.6,
+    "screw_engagement_mm": 5,
+    "screw_tip_clearance_mm": 1.65,
+    "hole_diameter_mm": 4.45,
+    "insert_seat_depth_mm": 6.4,
+    "blind_hole_depth_mm": 12.5,
+    "screw_length_range_mm": [
+      8,
+      12
+    ]
+  }
+}
