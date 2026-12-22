@@ -1092,19 +1092,22 @@ final class ActionButtonUITests: XCTestCase {
         app.buttons["Записать"].tap()
         XCTAssertTrue(app.buttons["recorder-stop"].waitForExistence(timeout: 10))
         app.buttons["recorder-stop"].tap()
-        app.buttons["studio-tab-2"].tap()
+        let reportsTab = app.buttons["studio-tab-2"]
+        let reportsTabReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: reportsTab
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [reportsTabReady], timeout: 8), .completed, app.debugDescription)
+        reportsTab.tap()
         let reportMenu = app.buttons["Выбрать период"]
         XCTAssertTrue(reportMenu.waitForExistence(timeout: 5))
         reportMenu.tap()
         app.buttons["Неделя (текущая)"].tap()
         app.buttons["studio-tab-0"].tap()
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-        let neighboringCard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", neighbor)).firstMatch
         func revealCard(_ element: XCUIElement) {
-            let record = app.buttons["Записать"]
             for _ in 0..<20 {
-                if element.isHittable && (!record.isHittable || element.frame.maxY < record.frame.minY) { return }
-                app.scrollViews.firstMatch.swipeUp(velocity: .fast)
+                if element.isHittable { return }
+                app.swipeUp(velocity: .fast)
             }
             XCTFail("Could not reveal the saved event in the current view.")
         }
@@ -1189,21 +1192,6 @@ final class ActionButtonUITests: XCTestCase {
         XCTAssertEqual(eventTitle.value as? String, draft)
         app.buttons["Отмена"].tap()
         app.buttons["Отбросить изменения"].tap()
-        let delete = app.buttons["Удалить событие"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
-        if !delete.isHittable { app.swipeUp() }
-        delete.tap()
-        XCTAssertTrue(app.staticTexts["Событие удалено"].waitForExistence(timeout: 5))
-        dismissEvent()
-        app.buttons["studio-tab-0"].tap()
-        revealCard(neighboringCard)
-        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
-        app.buttons["studio-tab-2"].tap()
-        XCTAssertTrue(app.staticTexts["За этот период нет событий"].waitForExistence(timeout: 5))
-        selectReportCategory("Все", in: app)
-        let remaining = shareLabel()
-        XCTAssertFalse(remaining.contains(savedTitle), remaining)
-        XCTAssertTrue(remaining.contains(neighbor), remaining)
 
         app.terminate()
         app.launchArguments += [
@@ -1211,8 +1199,8 @@ final class ActionButtonUITests: XCTestCase {
             UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
         ]
         app.launch()
-        revealCard(neighboringCard)
-        neighboringCard.tap()
+        revealCard(card)
+        card.tap()
         for _ in 0..<6 where !edit.isHittable { app.swipeUp() }
         XCTAssertTrue(edit.isHittable, app.debugDescription)
         edit.tap()
@@ -1225,6 +1213,22 @@ final class ActionButtonUITests: XCTestCase {
         largest.name = "A12-event-editor-largest-text"
         largest.lifetime = .keepAlways
         add(largest)
+        app.buttons["event-editor-actions"].tap()
+        app.buttons["event-editor-delete"].tap()
+        XCTAssertTrue(app.staticTexts["Удалить событие?"].waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "confirm-event-deletion").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Событие удалено"].waitForExistence(timeout: 5))
+        dismissEvent()
+        app.buttons["studio-tab-0"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        app.buttons["studio-tab-2"].tap()
+        selectReportCategory("Дом", in: app)
+        reportMenu.tap()
+        app.buttons["Неделя (текущая)"].tap()
+        XCTAssertTrue(app.staticTexts["За этот период нет событий"].waitForExistence(timeout: 5))
+        selectReportCategory("Все", in: app)
+        XCTAssertTrue(app.staticTexts["За этот период нет событий"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["report-share-text"].exists)
         #else
         throw XCTSkip("This editing and report regression runs on Simulator.")
         #endif

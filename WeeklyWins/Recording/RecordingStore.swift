@@ -43,6 +43,7 @@ final class RecordingStore {
                     importedEvents = true
                 }
             }
+            if mergeLegacySplitEvents() { importedEvents = true }
             if importedEvents { try persist() }
         } catch {
             initializationError = error
@@ -351,6 +352,40 @@ final class RecordingStore {
             do { try fileManager.removeItem(at: url) }
             catch { throw RecordingManagementError.audioDeletionPending }
         }
+    }
+
+    private func mergeLegacySplitEvents() -> Bool {
+        var didChange = false
+        for index in recordings.indices where recordings[index].deletedAt == nil {
+            guard let existing = recordings[index].events, existing.count > 1 else { continue }
+            let transcript = recordings[index].transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let fallback = existing
+                .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            let text = transcript.isEmpty ? fallback : transcript
+            guard !text.isEmpty else { continue }
+
+            var merged = existing[0]
+            merged.sourceText = text
+            merged.text = text
+            merged.completion = existing.allSatisfy { $0.completion == .notCompleted } ? .notCompleted : .completed
+            let categories = Set(existing.map(\.category))
+            let category = categories.count == 1 ? categories.first ?? .unclassified : .unclassified
+            merged.category = category
+            let manuallyLabeled = existing.contains {
+                recordings[index].eventCategorySources?[$0.id] == .manual
+            } || recordings[index].eventsManuallyEdited == true
+            let source: EventCategorySource = category != .unclassified && manuallyLabeled ? .manual : .automatic
+
+            recordings[index].events = [merged]
+            recordings[index].eventCategorySources = [merged.id: source]
+            for event in existing where event.id != merged.id {
+                EventDraftStore().remove(id: event.id)
+            }
+            didChange = true
+        }
+        return didChange
     }
 
     private func purgeDeletedAudio() {

@@ -83,7 +83,7 @@ final class AutomaticTranscriptionTests: XCTestCase {
         try await waitUntil { service.recordings.first?.processingState == .completed }
         XCTAssertEqual(service.recordings.count, 1)
         XCTAssertEqual(service.recordings.first?.events?.count, 1)
-        XCTAssertEqual(service.recordings.first?.events?.first?.text, "Прошла встреча")
+        XCTAssertEqual(service.recordings.first?.events?.first?.text, "Прошла встреча. Часовая встреча")
         XCTAssertEqual(service.recordings.first?.automaticTranscriptionPending, false)
         let calls = await transcriber.calls
         XCTAssertEqual(calls.count, 1)
